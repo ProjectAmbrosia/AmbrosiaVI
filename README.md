@@ -24,7 +24,7 @@
   <a href="https://t.me/mandyport">Telegram</a>
 </p>
 
-Leonida is a static recompilation project. The Xbox Series CPU is x86-64 like a PC, so the game's code is loaded
+Ambrosia is a static recompilation project. The Xbox Series CPU is x86-64 like a PC, so the game's code is loaded
 and run natively, and the console's system software is reimplemented. The console's precompiled RDNA2 GPU programs
 are translated to SPIR-V for Vulkan. The game's models, textures and audio are read from your package. All of this
 happens **on your PC, from your own copy of the game**.
@@ -36,13 +36,13 @@ happens **on your PC, from your own copy of the game**.
 > from your game and stays on your PC. Never share those files.
 
 > [!NOTE]
-> **This is a continuation of [NotRexed's Leonida project](https://github.com/ProjectLeonida/Leonida).** The original
-> author has left the project, and development continues here with its full commit history. Credit for the work up to
+> **This is a fork of [Mandy project](https://github.com/ProjectLeonida/mandy).** The original
+> author owns all rights, and development continues here with its full commit history. Credit for the work up to
 > that point belongs to NotRexed and the contributors listed in the history.
 
-Discord: https://discord.gg/ETf4qj5acN
+Discord: https://discord.gg/soon
 
-Telegram: https://t.me/mandyport
+Telegram: https://t.me/soon
 
 <br>
 
