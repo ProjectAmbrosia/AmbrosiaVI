@@ -1,11 +1,11 @@
 <h1 align="center">
   <br>
   <a>
-  <img src="assets/logo.svg" alt="Leonida Continued" width="200">
+  <img src="assets/logo.svg" alt="Project Ambrosia" width="200">
 </a>
 
   <br>
-  <b>Leonida Continued</b>
+  <b>Project Ambrosia</b>
   <br>
 </h1>
 
