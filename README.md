@@ -1,7 +1,7 @@
 <h1 align="center">
   <br>
   <a>
-  <img src="assets/logo.svg" alt="Project Ambrosia" width="200">
+  <img src="assets/newlogo.png" alt="Project Ambrosia" width="200">
 </a>
 
   <br>
