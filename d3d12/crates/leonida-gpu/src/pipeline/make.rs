@@ -157,6 +157,12 @@ impl Pending {
         for s in &shaders {
             key.update(s.stage.as_bytes());
             key.update(s.hash.as_bytes());
+            // A masked twin (`Shader::masked`) has the title shader's hash: its form tells them
+            // apart (the plain key stays as it was).
+            if let Some(mask) = s.mask {
+                key.update(b"masked");
+                key.update(&mask.position_row.map_or(u64::MAX, u64::from).to_le_bytes());
+            }
         }
         key.update(graphics.as_ref().map(|g| g.describe()).unwrap_or_default().as_bytes());
         let scene_input = scene_input(&shaders);
@@ -363,6 +369,32 @@ fn variant<'a>(p: &'a Arc<Pending>, g: &GraphicsState, bound: &TargetFormats) ->
     p
 }
 
+/// The pipeline with a pixel shader for the console's sample mask (`super::host_pipeline_masked`)
+/// for the bound targets. Finish its first build before recording the draw. Rendering with the
+/// ordinary pipeline while the twin compiles lets both fading levels write the same pixels.
+pub(crate) fn masked_for<'a>(p: &'a Arc<Pending>, bound: &TargetFormats) -> Option<&'a HostPipeline> {
+    let p = match p.graphics.as_deref() {
+        Some(g) if variants_on() && p.formats != *bound && super::host::formats_differ(&p.formats, bound) => {
+            variant(p, g, &super::host::formats_for(&p.formats, bound))
+        }
+        _ => p,
+    };
+    if p.left_out.is_some() {
+        return None;
+    }
+    note_use(p);
+    if p.made.get().is_none() {
+        p.make();
+    }
+    p.made.get()?.as_ref()
+}
+
+fn note_use(p: &Pending) {
+    if !p.used.load(Ordering::Relaxed) && !p.used.swap(true, Ordering::Relaxed) {
+        super::library::note_used(&p.key);
+    }
+}
+
 /// The host pipeline if it is made (or is made within the frame's budget);
 /// queues it on first use.
 pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
@@ -371,9 +403,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     }
     // A still-pending pipeline was requested by the title too. Prewarm it
     // on the next launch, even if this run never got to use it.
-    if !p.used.load(Ordering::Relaxed) && !p.used.swap(true, Ordering::Relaxed) {
-        super::library::note_used(&p.key);
-    }
+    note_use(p);
     if p.made.get().is_none() {
         start(p, REQUESTED);
         wait(p, crate::frame::current());
@@ -432,6 +462,27 @@ fn wait_once() -> bool {
     *ON.get_or_init(|| std::env::var_os("LEONIDA_PIPELINE_WAIT_ONCE").is_none_or(|v| v != "0"))
 }
 
+fn reserve_frame_wait(
+    spent: &mut (u64, Duration),
+    frame: u64,
+    budget: Duration,
+    own: Duration,
+    shared: bool,
+) -> Duration {
+    // Recording threads sample the frame before taking the budget lock.
+    if frame < spent.0 {
+        return Duration::ZERO;
+    }
+    if frame > spent.0 {
+        *spent = (frame, Duration::ZERO);
+    }
+    let left = budget.saturating_sub(spent.1).min(own);
+    if shared {
+        spent.1 += left;
+    }
+    left
+}
+
 /// Waits for `p` while frame `frame` has budget left.
 fn wait(p: &Pending, frame: u64) {
     let screen = p.screen && screens_first();
@@ -451,24 +502,22 @@ fn wait(p: &Pending, frame: u64) {
     };
     // The frame the budget belongs to, and what was waited of it (or is
     // taken by a thread waiting now); of the passes over the screen too.
-    static SPENT: [Mutex<(u64, Duration)>; 2] = [const { Mutex::new((u64::MAX, Duration::ZERO)) }; 2];
+    static SPENT: [Mutex<(u64, Duration)>; 2] = [const { Mutex::new((0, Duration::ZERO)) }; 2];
     let spent_of = &SPENT[usize::from(screen)];
     let shared = shared_budget();
     let left = {
         let mut spent = spent_of.lock().unwrap_or_else(|e| e.into_inner());
-        if spent.0 != frame {
-            *spent = (frame, Duration::ZERO);
-        }
-        let left = budget.saturating_sub(spent.1).min(own);
-        if shared {
-            spent.1 += left;
-        }
-        left
+        reserve_frame_wait(&mut spent, frame, budget, own, shared)
     };
     if left.is_zero() {
         return;
     }
+    // Before the promotion: the queue's lock it may wait for is part of this
+    // frame's wait, not on top of it.
     let started = Instant::now();
+    if await_first() {
+        promote(p);
+    }
     let (lock, done) = &DONE;
     let mut held = lock.lock().unwrap_or_else(|e| e.into_inner());
     while p.made.get().is_none() {
@@ -516,10 +565,35 @@ fn wait(p: &Pending, frame: u64) {
     );
 }
 
+/// Whether a pipeline a frame waits for goes before the others asked for
+/// ([`AWAITED`]). A draw's pipeline went to the back of the queue: on the
+/// first visit to the world about 1,700 were queued at once (562 of them took
+/// over a second each), and with the launcher's 10 s budget every frame waited
+/// its whole budget for one that a thousand others stood before, then dropped
+/// its draws anyway: 0.35 fps for three and a half minutes (RTX 3080, 8
+/// workers). On by default; `LEONIDA_PIPELINE_AWAIT_FIRST=0`: in the order
+/// asked, as before.
+fn await_first() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_PIPELINE_AWAIT_FIRST").is_none_or(|v| v != "0"))
+}
+
+/// Moves `p`, asked for and not taken by a worker yet, to the front of its
+/// list as a frame begins to wait for it. (A frame waiting again for one
+/// already moved or being made does not take the lock.)
+fn promote(p: &Pending) {
+    if p.queue_state.load(Ordering::Relaxed) == REQUESTED {
+        QUEUE.lock().unwrap_or_else(|e| e.into_inner()).promote(p);
+    }
+}
+
 const NOT_QUEUED: u8 = 0;
 const EARLY: u8 = 1;
 const REQUESTED: u8 = 2;
-const MAKING: u8 = 3;
+/// Requested, and a frame waits for it: at the front of its list, after
+/// those awaited before it ([`Queue::promote`]).
+const AWAITED: u8 = 3;
+const MAKING: u8 = 4;
 
 /// How many workers may make pipelines at once that are known to take long
 /// and that no draw has asked for: a quarter of them. On a fresh cache (a
@@ -585,6 +659,36 @@ impl Queue {
             self.early.push_back(p.clone());
         }
         Some(prev == NOT_QUEUED)
+    }
+
+    /// Moves `p` from its place among those asked for to the front, after
+    /// those awaited before it; whether it moved (not if a worker has it, it
+    /// is not asked for, or it was moved already). Behind the earlier ones,
+    /// not before them: with the shared budget their frames' waits have run
+    /// out, but taking them in turn keeps any from waiting forever. It does
+    /// not stop a make a worker has begun: the next free worker takes it.
+    fn promote(&mut self, p: &Pending) -> bool {
+        if p.queue_state.load(Ordering::Relaxed) != REQUESTED {
+            return false;
+        }
+        let list = if p.screen && screens_first() {
+            &mut self.screen
+        } else {
+            &mut self.requested
+        };
+        let Some(at) = list.iter().position(|q| std::ptr::eq(Arc::as_ptr(q), p)) else {
+            return false;
+        };
+        let Some(q) = list.remove(at) else {
+            return false;
+        };
+        q.queue_state.store(AWAITED, Ordering::Relaxed);
+        let front = list
+            .iter()
+            .position(|q| q.queue_state.load(Ordering::Relaxed) != AWAITED)
+            .unwrap_or(list.len());
+        list.insert(front, q);
+        true
     }
 
     fn pop(&mut self, screens_only: bool, slow_limit: usize) -> Option<Arc<Pending>> {
@@ -740,6 +844,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn older_frames_cannot_reopen_a_pipeline_wait_budget() {
+        let budget = Duration::from_millis(500);
+        for shared in [true, false] {
+            let mut spent = (0, Duration::ZERO);
+            let reserve = |spent: &mut _, frame| reserve_frame_wait(spent, frame, budget, budget, shared);
+            assert_eq!(reserve(&mut spent, 0), budget);
+            assert_eq!(reserve(&mut spent, 42), budget);
+            if !shared {
+                // Without a reservation, the wait is charged when it finishes.
+                spent.1 += budget;
+            }
+
+            let delayed = reserve(&mut spent, 41);
+            let same_frame = reserve(&mut spent, 42);
+            assert_eq!((delayed, same_frame), (Duration::ZERO, Duration::ZERO));
+            assert_eq!(reserve(&mut spent, 43), budget);
+        }
+    }
+
+    #[test]
     fn worker_count_follows_the_processors_and_the_switch() {
         assert_eq!(worker_count(None, 1), 2);
         assert_eq!(worker_count(None, 24), 16);
@@ -763,6 +887,16 @@ mod tests {
         while p.made.get().is_none() && started.elapsed() < Duration::from_secs(10) {
             std::thread::yield_now();
         }
+        assert!(matches!(p.made.get(), Some(None)));
+    }
+
+    #[test]
+    fn first_masked_draw_observes_the_finished_build() {
+        // An empty stage list is refused. Even with the worker queue occupied, the draw must
+        // distinguish that final result from a twin that could still become ready next frame.
+        let p = Arc::new(Pending::new(Vec::new(), None));
+        p.queue_state.store(MAKING, Ordering::Relaxed);
+        assert!(masked_for(&p, &p.formats).is_none());
         assert!(matches!(p.made.get(), Some(None)));
     }
 
@@ -858,5 +992,64 @@ mod tests {
         assert!(Arc::ptr_eq(&queue.pop(true, 1).unwrap(), &screen));
         assert!(queue.pop(true, 1).is_none());
         assert!(Arc::ptr_eq(&queue.pop(false, 1).unwrap(), &world));
+    }
+
+    fn in_order(queue: &mut Queue, screens_only: bool, expected: &[&Arc<Pending>]) {
+        let made: Vec<_> = std::iter::from_fn(|| queue.pop(screens_only, 1)).collect();
+        assert_eq!(made.len(), expected.len());
+        for (i, (got, want)) in made.iter().zip(expected).enumerate() {
+            assert!(Arc::ptr_eq(got, want), "pipeline {i} out of order");
+        }
+    }
+
+    /// A pipeline a frame waits for is made next, before those asked for
+    /// earlier; those awaited keep their order among themselves.
+    #[test]
+    fn an_awaited_pipeline_is_made_before_those_asked_earlier() {
+        let new = || Arc::new(Pending::new(Vec::new(), None));
+        let (a, b, c, d, e) = (new(), new(), new(), new(), new());
+        let mut queue = Queue::new();
+        for p in [&a, &b, &c, &d] {
+            assert_eq!(queue.push_as(p, REQUESTED, false), Some(true));
+        }
+        // c, then a, are waited for: they go first, c before a, once each.
+        assert!(queue.promote(&c));
+        assert!(queue.promote(&a));
+        assert!(!queue.promote(&a));
+        // One a draw has not asked for, or that a worker has, stays where it is.
+        assert!(!queue.promote(&e));
+        assert!(Arc::ptr_eq(&queue.pop(false, 1).unwrap(), &c));
+        assert!(!queue.promote(&c));
+        in_order(&mut queue, false, &[&a, &b, &d]);
+    }
+
+    #[test]
+    fn an_awaited_early_pipeline_is_claimed_once() {
+        let new = || Arc::new(Pending::new(Vec::new(), None));
+        let (early, asked) = (new(), new());
+        let mut queue = Queue::new();
+        assert_eq!(queue.push_as(&early, EARLY, false), Some(true));
+        assert_eq!(queue.push_as(&asked, REQUESTED, false), Some(true));
+        assert_eq!(queue.push_as(&early, REQUESTED, false), Some(false));
+        assert!(queue.promote(&early));
+        // Already past asked for: a draw asking again changes nothing.
+        assert_eq!(queue.push_as(&early, REQUESTED, false), None);
+        // (The early list's stale entry is passed over.)
+        in_order(&mut queue, false, &[&early, &asked]);
+    }
+
+    #[test]
+    fn an_awaited_pass_over_the_screen_goes_first_among_them() {
+        let pass = || {
+            let mut p = Pending::new(Vec::new(), None);
+            p.screen = true;
+            Arc::new(p)
+        };
+        let (first, second) = (pass(), pass());
+        let mut queue = Queue::new();
+        assert_eq!(queue.push(&first, REQUESTED), Some(true));
+        assert_eq!(queue.push(&second, REQUESTED), Some(true));
+        assert!(queue.promote(&second));
+        in_order(&mut queue, true, &[&second, &first]);
     }
 }

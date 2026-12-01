@@ -13,6 +13,35 @@ pub const SAMPLER_SPACE: u32 = 0;
 /// `t<root parameter index>` in this space.
 pub const ROOT_CBV_SPACE: u32 = 1;
 
+/// The payload a translated mesh shader declares (and never reads) with `LEONIDA_MESH_AMPLIFY`
+/// ([`mesh_payload`]): what an amplification stage of the host's in front of it passes
+/// (`leonida-gpu` `indirect/amplify.rs`, which reads an indirect execution's record itself instead
+/// of a clamp pass ahead of it). D3D12 refuses an amplification stage in front of a mesh shader
+/// whose payload size differs from its own (E_INVALIDARG on an RTX 4060 Ti, driver 616.64), and
+/// takes a mesh shader that declares one without such a stage.
+pub const MESH_PAYLOAD_BYTES: u32 = 4;
+
+#[cfg(test)]
+thread_local! {
+    /// For a test's thread alone: [`mesh_payload`].
+    pub(crate) static MESH_PAYLOAD_HERE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// The payload bytes translated mesh shaders declare: [`MESH_PAYLOAD_BYTES`] with
+/// `LEONIDA_MESH_AMPLIFY` set (to anything but `0`), else none, as before, so that with it off the
+/// translations and their pipelines stay what they were. Part of the translation: the shader cache
+/// keys on the switch like on every `LEONIDA_*` switch the translator reads.
+pub fn mesh_payload() -> u32 {
+    #[cfg(test)]
+    if let Some(on) = MESH_PAYLOAD_HERE.get() {
+        return if on { MESH_PAYLOAD_BYTES } else { 0 };
+    }
+    static BYTES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BYTES.get_or_init(|| {
+        if std::env::var_os("LEONIDA_MESH_AMPLIFY").is_some_and(|v| v != "0") { MESH_PAYLOAD_BYTES } else { 0 }
+    })
+}
+
 /// The root SRV `t<SLOT_STRIDES>` in [`ROOT_CBV_SPACE`] of a shader that
 /// reads buffers through descriptors it picks from the view heap at an
 /// index it computes (SM 6.6 dynamic resources): a raw buffer of
@@ -29,8 +58,21 @@ pub const SLOT_STRIDES: u8 = 255;
 /// Kept distinct from [`SLOT_STRIDES`] so the host binds the table without
 /// running the full bindless heap buffer sweep.
 pub const SLOT_TABLE_STRIDES: u8 = 252;
-/// The bits of a [`SLOT_STRIDES`] dword that hold the stride.
-pub const VIEW_STRIDE_BITS: u32 = (1 << 30) - 1;
+/// The bits of a [`SLOT_STRIDES`] dword that hold the stride. (24 bits: a
+/// console buffer's stride field has 14; bits 24..27 hold [`VIEW_BIAS_MASK`].)
+pub const VIEW_STRIDE_BITS: u32 = (1 << 24) - 1;
+/// Where [`VIEW_BIAS_MASK`] begins in a [`SLOT_STRIDES`] dword.
+pub const VIEW_BIAS_SHIFT: u32 = 24;
+/// In a [`SLOT_STRIDES`] (and [`SLOT_TABLE_STRIDES`]) dword, bits 24..27: the
+/// bytes the slot's raw twin ([`raw_views`]) begins before the view (0..15, a
+/// multiple of 4). A raw view begins on 16 bytes; the twin of a view that does
+/// not is made from the multiple of 16 before it, and translated programs add
+/// this to every byte offset they read or write through a twin (`lower.rs`
+/// `twin_bias`). Measured on an RX 6800: the host's CPU descriptors hold no
+/// hardware descriptor there, so such a twin cannot be moved in place
+/// (`move_raw` in leonida-gpu), and without the bias it was left null. Only a
+/// buffer view's twin has one: a constant buffer's begins on 256 bytes.
+pub const VIEW_BIAS_MASK: u32 = 15 << VIEW_BIAS_SHIFT;
 /// In a [`SLOT_STRIDES`] dword: a typed buffer view of an integer format
 /// (`UINT` or `SINT`), whose 16-bit typed accesses (`_d16`) pass bits.
 /// (After Leonida 4243a96a.)
@@ -49,7 +91,8 @@ pub const SLOT_STRIDES_COUNT: u32 = 1 << 21;
 /// address (a page fault on AMD).
 /// `LEONIDA_CONSTANT_MARKS=1` turns it on. Off by default here (on in the
 /// PR): not yet run in the game on this tree, where a constant buffer slot
-/// whose mark is not written yet would read zeros.
+/// whose mark is not written yet would read zeros. (No bias bits: compared
+/// with the whole dword.)
 pub const SLOT_STRIDE_CONSTANT: u32 = VIEW_STRIDE_BITS;
 
 /// Whether [`SLOT_STRIDE_CONSTANT`] is in use: read once, by the host and
@@ -137,6 +180,33 @@ pub const USER_PACK_X: u32 = 0x107;
 pub const USER_PACK_Y: u32 = 0x108;
 /// See [`USER_PACK_X`].
 pub const USER_PACK_GROUPS: u32 = 0x109;
+/// `RootType::Other` code of a user-data dword the host sets at a draw with a pixel program
+/// translated for the console's sample mask ([`super::with_pixel_mask`]): bit `i` is set when
+/// pixel `i` of each 2x2 quad is drawn, `i` = `x & 1 | (y & 1) << 1` in render-target pixels
+/// ([`quad_place`]). The console's `OMSetSampleMaskX` gives each pixel of the quad 16 sample bits;
+/// a host target of one sample keeps the pixel whose sample 0 bit is set ([`quad_pixels`]). The
+/// metadata's `slot` and `dword` are 0. (0x108 in trustno1-coder/VIctory-NVIDIA, where it was
+/// free; here it is [`USER_PACK_Y`].)
+pub const USER_PIXEL_MASK: u32 = 0x10a;
+
+/// The pixels of a 2x2 quad that the console's 64-bit sample mask (`OMSetSampleMaskX`) keeps, as
+/// [`USER_PIXEL_MASK`] holds them: bit `i` is sample 0 of pixel `i`, whose 16 samples are bits
+/// `16 * i` to `16 * i + 15` (as RDNA's `PA_SC_AA_MASK_X0Y0_X1Y0` and `_X0Y1_X1Y1` hold them, in
+/// that order: the fork's reading, not checked against a capture of the title). `None` when it
+/// keeps all four pixels: a draw without a mask, for the host. Pure.
+pub fn quad_pixels(mask: u64) -> Option<u32> {
+    let pixels = (0..4).fold(0u32, |m, i| m | (((mask >> (16 * i)) & 1) as u32) << i);
+    (pixels != 0xf).then_some(pixels)
+}
+
+/// The place in its 2x2 quad of the pixel at render-target pixel `(x, y)`, as the masked pixel
+/// program finds it from `SV_Position` (whose x and y are the pixel's centre, `x + 0.5`): the
+/// bit of [`USER_PIXEL_MASK`] that keeps it. Pure: what the translated program computes, for
+/// testing.
+pub fn quad_place(x: f32, y: f32) -> u32 {
+    (x as u32 & 1) | (y as u32 & 1) << 1
+}
+
 /// The most groups a host dispatch has along X when the grid of packed groups is folded into Y
 /// ([`pack_grid`]); the shader folds them back by this number.
 pub const PACK_FOLD: u32 = 65_535;
@@ -312,6 +382,8 @@ pub(crate) struct Shader {
     pub samplers: u32,
     /// Bit n: immediate sampler n is a comparison sampler.
     pub cmp_samplers: u64,
+    /// Cached immediate sampler handles emitted in `self.entry`, keyed by `(slot, cmp)`.
+    sampler_handles: Vec<(u32, bool, V)>,
     /// Root CBVs read, by root parameter index, with their handles.
     pub root_cbvs: Vec<(u8, V)>,
     /// Root SRVs (raw buffers) read, likewise.
@@ -327,6 +399,10 @@ pub(crate) struct Shader {
     pub wave_size: Option<u32>,
     /// Thread-group shared memory, in dwords.
     pub lds_dwords: u32,
+    /// Leonida: the console program's own LDS allocation, in dwords, where the translator keeps
+    /// words of its own after it (`lds_dwords` then larger) or packs several groups' slices: the
+    /// program's accesses are bounded by it (`lower`'s LDS operations). None: the whole array.
+    pub program_lds_dwords: Option<u32>,
     lds: Option<V>,
     main: V,
     pub entry: usize,
@@ -372,6 +448,7 @@ impl Shader {
             user_data: 0,
             samplers: 0,
             cmp_samplers: 0,
+            sampler_handles: Vec::new(),
             root_cbvs: Vec::new(),
             root_srvs: Vec::new(),
             root_uavs: Vec::new(),
@@ -380,6 +457,7 @@ impl Shader {
             threads: None,
             wave_size: None,
             lds_dwords: 0,
+            program_lds_dwords: None,
             lds: None,
             main,
             entry,
@@ -522,8 +600,16 @@ impl Shader {
     }
 
     /// The handle of immediate sampler `n` (a comparison sampler when its
-    /// bit in `cmp_samplers` is set).
-    pub fn sampler_handle(&mut self, block: usize, n: u32) -> V {
+    /// bit in `cmp_samplers` is set), emitted once in the entry block.
+    pub fn sampler_handle(&mut self, _block: usize, n: u32) -> V {
+        let is_cmp = n < u64::BITS && self.cmp_samplers >> n & 1 != 0;
+        if let Some(&(_, _, h)) = self
+            .sampler_handles
+            .iter()
+            .find(|&&(slot, c, _)| slot == n && c == is_cmp)
+        {
+            return h;
+        }
         let bind = [
             self.m.i32(n),
             self.m.i32(n),
@@ -532,6 +618,7 @@ impl Shader {
         ];
         let bind = self.m.aggregate(self.t.bind, &bind);
         let (i, f) = (self.m.i32(n), self.m.bool(false));
+        let block = self.entry;
         let h = self.op(
             block,
             "createHandleFromBinding",
@@ -540,12 +627,10 @@ impl Shader {
             217,
             &[bind, i, f],
         );
-        let cmp = if self.cmp_samplers >> n & 1 != 0 {
-            0x8000
-        } else {
-            0
-        };
-        self.annotate(block, h, 14 | cmp, 0)
+        let cmp = if is_cmp { 0x8000 } else { 0 };
+        let h = self.annotate(block, h, 14 | cmp, 0);
+        self.sampler_handles.push((n, is_cmp, h));
+        h
     }
 
     pub fn annotate(&mut self, block: usize, h: V, props0: u32, props1: u32) -> V {
@@ -932,7 +1017,7 @@ impl Shader {
                         mesh.max_vertices,
                         mesh.max_primitives,
                         mesh.topology.into(),
-                        0,
+                        mesh_payload(),
                     ]
                     .map(|n| Some(i32c(&mut self, n)));
                     let mut node = vec![Some(t)];
@@ -1105,5 +1190,36 @@ impl Shader {
             list.push(Some(self.m.md_node(ops)));
         }
         Some(self.m.md_node(list))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::bitcode::Term;
+    use super::*;
+
+    #[test]
+    fn sampler_handle_is_emitted_once_in_entry_and_cached() {
+        let mut s = Shader::new(true);
+        let b1 = s.m.new_block();
+        let b2 = s.m.new_block();
+        s.samplers = 2;
+        s.cmp_samplers = 1 << 1;
+
+        let h0_a = s.sampler_handle(b1, 0);
+        let h0_b = s.sampler_handle(b2, 0);
+        let h1_a = s.sampler_handle(b1, 1);
+        let h1_b = s.sampler_handle(b2, 1);
+        assert_eq!(h0_a, h0_b, "same sampler slot must reuse cached entry handle");
+        assert_eq!(h1_a, h1_b, "comparison sampler slot must reuse cached entry handle");
+        assert_ne!(h0_a, h1_a);
+
+        // `b1` and `b2` are sibling branches dominated only by `s.entry`.
+        let cond = s.m.bool(true);
+        s.m.terminate(s.entry, Term::CondBr(cond, b1, b2));
+        s.m.terminate(b1, Term::Ret);
+        s.m.terminate(b2, Term::Ret);
+        let container = s.finish();
+        assert!(!container.is_empty());
     }
 }

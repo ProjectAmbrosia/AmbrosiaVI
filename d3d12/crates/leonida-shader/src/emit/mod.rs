@@ -94,6 +94,7 @@ mod lds_exact;
 mod lds_flags;
 mod lds_init;
 mod lower;
+mod mesh_counts;
 mod own_bits;
 #[cfg(all(test, windows))]
 mod permlane_tests;
@@ -101,6 +102,8 @@ mod rect;
 mod sampler;
 mod shader;
 mod threading;
+#[cfg(all(test, windows))]
+mod twin_bias_tests;
 #[cfg(windows)]
 pub mod validator;
 #[cfg(all(test, windows))]
@@ -127,12 +130,21 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use bitcode::census;
 pub use sampler::StaticSampler;
-pub use lower::{host_settings, set_host_max_wave, set_host_rdna, take_pack_why};
+pub use lower::{PixelMask, host_settings, set_host_max_wave, set_host_nvidia, set_host_rdna, take_pack_why, with_pixel_mask};
+
+/// The row of its output signature a translated vertex or mesh program (`dxil`, as [`translate`]
+/// makes it) writes `SV_Position` in: where a pixel program translated for the console's sample
+/// mask reads the position when its own signature has none ([`PixelMask::position_row`]).
+/// `None` when it writes none, or the container does not parse.
+pub fn position_row(dxil: &[u8]) -> Option<u32> {
+    let c = Container::parse(dxil).ok()?;
+    signature(c.part(FourCC::OSG1)?.data).ok()?.into_iter().find(|e| e.kind == 3)?.row
+}
 pub use rect::rect_list_gs;
 pub use shader::{
-    MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_STRIDES,
-    SLOT_STRIDE_CONSTANT, SLOT_STRIDES_COUNT, SLOT_TABLE_STRIDES, USER_DATA_SPACE, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, USER_DISPATCH_THREADS_X, USER_MEMORY_BASE, USER_PACK_GROUPS, USER_PACK_X, USER_PACK_Y, PACK_FOLD, pack_grid, pack_group, USER_ROOT_ADDRESS, USER_VIEW_ADDRESS, USER_VIEW_BIAS,
-    constant_marks, constants_raw, raw_views, set_raw_views, set_view_heap_limit, view_heap_limit,
+    MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, MESH_PAYLOAD_BYTES, mesh_payload, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_STRIDES,
+    SLOT_STRIDE_CONSTANT, SLOT_STRIDES_COUNT, SLOT_TABLE_STRIDES, USER_DATA_SPACE, VIEW_BIAS_MASK, VIEW_BIAS_SHIFT, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, USER_DISPATCH_THREADS_X, USER_MEMORY_BASE, USER_PACK_GROUPS, USER_PACK_X, USER_PACK_Y, PACK_FOLD, pack_grid, pack_group, USER_PIXEL_MASK, USER_ROOT_ADDRESS, USER_VIEW_ADDRESS, USER_VIEW_BIAS,
+    constant_marks, quad_pixels, quad_place, constants_raw, raw_views, set_raw_views, set_view_heap_limit, view_heap_limit,
 };
 
 /// The loop limit without an override: 2^20.
@@ -357,6 +369,34 @@ pub fn rdna_float() -> u32 {
     })
 }
 
+/// Leonida: on an NVIDIA host ([`set_host_nvidia`]), which of [`rdna`]'s forms are written all the same,
+/// each kept only where it gives the console's result to the bit on the card
+/// (`valu_tests::host_forms_give_what_the_spelled_out_ones_give`); the legacy product then asks its factors
+/// whether one is 0 even where they are bounded ([`rdna::ZERO_SIGN`]), so its zeros are the hardware's.
+/// Never [`rdna::FRACT`] (hosts that give 1.0). `LEONIDA_HOST_FLOAT`: a set of those bits (decimal or `0x`
+/// hex); unset: [`HOST_FLOAT_DEFAULT`], `0` none (the forms spelled out for every host, as before).
+///
+/// After KyleS98/VIctory-Neo e23accf, from readmet3xt-lab/foxhound 9b11fac5 (`VICTORY_HOST_FLOAT`, GPL-3.0).
+/// Its measurements: on an RTX 4070 SUPER, replays of the night drive where some programs ran several times
+/// slower in the spelled-out forms (a gather of local lights 5.0 -> 1.2 ms, a tiled lighting pass 4.1 -> 0.2,
+/// the title's pipelines 50.7 -> 40.3 ms in one replay; the cost of the old forms followed where the system
+/// put memory, as a spilling program's would); on an RTX 3090 Ti 33.3 -> 33.9 frames a second standing and
+/// 28.3 -> 28.9 walking.
+///
+/// Part of the translation: the shader cache keys on it ([`host_settings`]).
+pub fn host_float() -> u32 {
+    static BITS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BITS.get_or_init(|| {
+        let value = std::env::var("LEONIDA_HOST_FLOAT").ok();
+        parse_set(value.as_deref(), HOST_FLOAT_DEFAULT, HOST_FLOAT_ALL)
+    })
+}
+
+/// What [`host_float`] may hold.
+pub const HOST_FLOAT_ALL: u32 = rdna::MAX_MIN | rdna::LEGACY | rdna::MED3 | rdna::ZERO_SIGN;
+/// [`host_float`] when unset.
+pub const HOST_FLOAT_DEFAULT: u32 = HOST_FLOAT_ALL;
+
 /// The bits of [`rdna_float`].
 pub mod rdna {
     /// `v_max_f32` and the like: the host's FMax and FMin, without the code
@@ -372,6 +412,9 @@ pub mod rdna {
     /// `v_fract_f32`: the host's Frc as it is.
     pub const FRACT: u32 = 8;
     pub const ALL: u32 = 15;
+    /// Leonida: with [`LEGACY`], +0 where a factor is 0 (as the hardware's zero), and the product as it
+    /// rounds elsewhere: no plain product of bounded factors (only [`super::host_float`]).
+    pub const ZERO_SIGN: u32 = 16;
 }
 
 /// A switch's set of bits; `unset` when it is unset or unreadable. Pure, for
@@ -425,10 +468,10 @@ pub fn translation_fingerprint() -> Vec<u8> {
 /// wave-wide form ([`widen`]), whose two group barriers each cost the water's
 /// `CS_TransmissionVolumetrics` (`6f225b641c5b0708`) 76-80 ms of an RTX 4060 Ti's frame.
 /// `LEONIDA_PAIRED_LANES`:
-/// - unset or `1`: right before the wave-wide form, for the programs that form is tried for
-///   (every other form refused them; the 2-D tile groups of one console wave unless
-///   `LEONIDA_WAVE_WIDE_LAST` says otherwise, and with `LEONIDA_WAVE_WIDE=1`). No program another
-///   form takes changes.
+/// - unset or `1`: right before the wave-wide form, for any console wave64 compute program
+///   every earlier form refused (the 2-D tile groups of one console wave as well as 1-D groups
+///   with divergent cross-half LDS regions, and earlier when `LEONIDA_WAVE_WIDE=1`). No program
+///   another form takes changes.
 /// - `exact`: also before anything approximate. Once the forms that are exact without a group
 ///   barrier have refused a program (as it is, without its early-outs or skips, each host wave
 ///   on its own where that is the allocation idiom), the paired form is tried, before the exact
@@ -475,8 +518,8 @@ fn parse_paired_lanes(value: Option<&str>) -> PairedLanes {
 }
 
 /// The forms asked for one program by name ([`with_forms_for`]), over what the switches say for
-/// every program. Both only matter for a console wave64 compute program on a host of 32-lane
-/// waves that does not translate as it is: any other program is left alone.
+/// every program. The first two only matter for a console wave64 compute program on a host of
+/// 32-lane waves that does not translate as it is: any other program is left alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FormsFor {
     /// The paired form ([`paired`]) before every other, the forms the chain counts as exact
@@ -485,12 +528,22 @@ pub struct FormsFor {
     /// The wave-wide form ([`widen`]) before the approximate ones, as `LEONIDA_WAVE_WIDE=1` for
     /// this program, and not the paired form in its place.
     pub wide: bool,
+    /// Its LDS accesses taken as in bounds, as with `LEONIDA_LDS_BOUNDS=0` for this program
+    /// alone: the programs that use group-shared memory past the size their header gives
+    /// (`leonida-gpu`'s `shader_cache`, `LEONIDA_LDS_BOUNDS_EXEMPT`: the face programs).
+    pub lds_unbounded: bool,
 }
 
 thread_local! {
     /// See [`with_forms_for`].
     static FORMS_FOR: std::cell::Cell<FormsFor> =
-        const { std::cell::Cell::new(FormsFor { paired_first: false, wide: false }) };
+        const { std::cell::Cell::new(FormsFor { paired_first: false, wide: false, lds_unbounded: false }) };
+}
+
+/// Whether the program being translated on this thread takes its LDS accesses as in bounds
+/// ([`FormsFor::lds_unbounded`]).
+pub(super) fn lds_unbounded() -> bool {
+    FORMS_FOR.get().lds_unbounded
 }
 
 /// Runs `f` (a translation, on this thread) with `forms` asked for its program.
@@ -687,6 +740,27 @@ pub fn emit(
 ) -> Result<HostShader, ShaderError> {
     // (what an earlier program's lowering on this thread left behind)
     lower::take_needs();
+    // A console wave64 compute program asked for by name in the paired form ([`with_forms_for`])
+    // takes it before its own translation, also one that translates as it is: split into
+    // 32-lane halves, the decal heap's block movers (`CS_DefragHeap_Defrag` and the others) copy
+    // overlapping blocks of 1 KB, one half storing over what the other has not read yet (white
+    // blotches; voidopcode/vilocity add4873). Refused, it goes the usual way.
+    let named = FORMS_FOR.get();
+    let paired_tried = named.paired_first && native.stage == HwStage::Cs && native.wave64 && lower::host_max_wave() == 32;
+    if paired_tried {
+        let why = std::env::var_os("LEONIDA_WAVE_WHY").is_some();
+        let again = paired(c, native, p, why);
+        if why {
+            match &again {
+                Ok((_, wave)) => eprintln!("WAVE64-RETRY paired lanes (named, before its own): wave {wave:?}"),
+                Err(e) => eprintln!("WAVE64-RETRY paired lanes (named, before its own): {e}"),
+            }
+        }
+        if matches!(&again, Ok((_, wave)) if *wave != Some(64)) {
+            return again.map(|(shader, _)| shader);
+        }
+        lower::take_needs();
+    }
     let original = emit_program(c, native, p, st, io, res);
     // A console wave64 compute program on a host of 32-lane waves that
     // still needs 64 lanes, or whose cross-lane code sits where not every
@@ -714,10 +788,9 @@ pub fn emit(
         let done = |r: &Result<(HostShader, Option<u32>), ShaderError>| matches!(r, Ok((_, wave)) if *wave != Some(64));
         // The paired form (`paired`): with `LEONIDA_PAIRED_LANES=first` before every other form,
         // else right before the wave-wide one. A program asked for by name ([`with_forms_for`])
-        // takes it first whatever the switch says.
-        let named = FORMS_FOR.get();
+        // took it first, above.
         let pairs = if named.paired_first { PairedLanes::First } else { paired_lanes() };
-        if pairs == PairedLanes::First {
+        if pairs == PairedLanes::First && !paired_tried {
             let again = paired(c, native, p, why);
             report(if named.paired_first { "paired lanes (first, named)" } else { "paired lanes (first)" }, &again);
             if done(&again) {
@@ -953,9 +1026,10 @@ pub fn emit(
         // group [`widen`] does, `0` none; `LEONIDA_WAVE_WIDE=0` turns the form off everywhere.
         let last = std::env::var("LEONIDA_WAVE_WIDE_LAST").ok();
         let tile = matches!(native.io, crate::native::StageIo::Cs(cs) if cs.threads[0] > 1 && cs.threads[1] > 1);
-        if wide_option.is_none() && !wide_on && !driver_loop && (last.as_deref() == Some("all") || tile && last.as_deref() != Some("0")) {
+        if wide_option.is_none() && !wide_on && !driver_loop && last.as_deref() != Some("0") {
             // First the paired form, which takes these programs without the wave-wide form's
-            // exchanges (the water's `CS_TransmissionVolumetrics` family).
+            // exchanges (the water's `CS_TransmissionVolumetrics` family, and 1-D groups whose
+            // divergent LDS regions the other forms refused).
             if pairs == PairedLanes::BeforeWide {
                 let again = paired(c, native, p, why);
                 report("paired lanes", &again);
@@ -963,22 +1037,24 @@ pub fn emit(
                     return again.map(|(shader, _)| shader);
                 }
             }
-            let deep = if std::env::var_os("LEONIDA_WAVE_DEEP_SKIPS").is_none_or(|v| v != "0") {
-                form("without skips, scalars followed", ir::without_skips(p, true))
-            } else {
-                None
-            };
-            let bases = [
-                deep.as_ref().map(|f| &f.0),
-                forms[1].1.as_ref().map(|f| &f.0),
-                forms[0].1.as_ref().map(|f| &f.0),
-                Some(p),
-            ];
-            if let Some(base) = bases.into_iter().flatten().next() {
-                let again = widen(c, native, base, why, false);
-                report("wave-wide branches (last of all)", &again);
-                if done(&again) {
-                    return again.map(|(shader, _)| shader);
+            if last.as_deref() == Some("all") || tile {
+                let deep = if std::env::var_os("LEONIDA_WAVE_DEEP_SKIPS").is_none_or(|v| v != "0") {
+                    form("without skips, scalars followed", ir::without_skips(p, true))
+                } else {
+                    None
+                };
+                let bases = [
+                    deep.as_ref().map(|f| &f.0),
+                    forms[1].1.as_ref().map(|f| &f.0),
+                    forms[0].1.as_ref().map(|f| &f.0),
+                    Some(p),
+                ];
+                if let Some(base) = bases.into_iter().flatten().next() {
+                    let again = widen(c, native, base, why, false);
+                    report("wave-wide branches (last of all)", &again);
+                    if done(&again) {
+                        return again.map(|(shader, _)| shader);
+                    }
                 }
             }
         }
@@ -1168,6 +1244,10 @@ fn widen(
 /// at a barrier after they went their own ways (a barrier needs every wave of the group). From
 /// TaynanGT/Vice-Tay 5e588e8 (GPL-3.0; Geckomacabre and fxceless, after ByFxbian's
 /// fxceless/victory-fork #1397, PiloteCode #854 and darkworldhm 840243e2).
+///
+/// A group of several console waves takes it too where they meet only at barriers each wave
+/// passes once whichever way it goes ([`barriers_on_every_way`]): the decal heap's relocations
+/// (`CS_DefragHeap_ComputeRelocations`, `02384a60fda6f2d0`), dropped every frame before.
 fn paired(
     c: &Container,
     native: &NativeProgram,
@@ -1186,9 +1266,6 @@ fn paired(
     let crate::native::StageIo::Cs(cs) = native.io else {
         return no("the paired form outside compute");
     };
-    if crate::spill::is_spilled(native) {
-        return no("the paired form for a spilled program");
-    }
     let threads = cs.threads.iter().product::<u32>();
     if threads == 0 || threads > 1024 || !threads.is_multiple_of(64) {
         return no("the paired form in a thread group that does not fill its console waves");
@@ -1207,10 +1284,11 @@ fn paired(
         return no("an LDS operation the paired form does not take");
     }
     let waits = accesses_lds || insts().any(|i| i.name() == "s_barrier");
-    // (host waves of one group that went their own ways cannot meet again at a barrier; and
-    // without the wait for the group, `LEONIDA_GROUP_SYNC=0`, nothing orders the lanes' LDS)
+    // (host waves of one group that went their own ways cannot meet again at a barrier, unless
+    // every barrier is one each wave passes once, [`barriers_on_every_way`]; and without the
+    // wait for the group, `LEONIDA_GROUP_SYNC=0`, nothing orders the lanes' LDS)
     let several = threads > 64;
-    if several && p.blocks.len() > 1 && waits || group_sync() == 0 && (several || waits) {
+    if several && p.blocks.len() > 1 && waits && !barriers_on_every_way(p) || group_sync() == 0 && (several || waits) {
         return no("the paired form where host waves would have to meet");
     }
     // every per-lane branch the wave's; again while that leaves another branch per lane
@@ -1249,16 +1327,61 @@ fn paired(
     r
 }
 
+/// Whether every console wave of a group meets the others at the same `s_barrier`s, each once,
+/// whichever way it goes between them: the program has a barrier and no indirect exit, and each
+/// block holding one lies on every way from the entry to every end (it dominates each reachable
+/// end) and in no loop. The paired form's host waves, one per console wave, then meet there as
+/// the console's waves do, though each walks its own loops between them (the decal heap's
+/// `CS_DefragHeap_ComputeRelocations`). After voidopcode/vilocity add4873 (GPL-3.0-or-later).
+fn barriers_on_every_way(p: &ir::Program) -> bool {
+    let n = p.blocks.len();
+    let barriers: Vec<usize> =
+        (0..n).filter(|&b| p.blocks[b].insts.iter().any(|i| i.name() == "s_barrier")).collect();
+    if barriers.is_empty() || p.blocks.iter().any(|b| matches!(b.exit, ir::Exit::Indirect)) {
+        return false;
+    }
+    let order = ir::reverse_postorder(&p.blocks);
+    let mut index = vec![usize::MAX; n];
+    for (k, &b) in order.iter().enumerate() {
+        index[b] = k;
+    }
+    let idom = ir::idoms(&p.blocks, &order, &index);
+    // (`a` on every way from the entry to `b`)
+    let dominates = |a: usize, mut b: usize| loop {
+        if b == a {
+            return true;
+        }
+        if b == usize::MAX || idom[b] == b || idom[b] == usize::MAX {
+            return false;
+        }
+        b = idom[b];
+    };
+    // (in a loop: reached again from its own successors)
+    let looped = |b: usize| {
+        let mut seen = vec![false; n];
+        let mut stack = p.blocks[b].exit.successors();
+        while let Some(x) = stack.pop() {
+            if x == b {
+                return true;
+            }
+            if !std::mem::replace(&mut seen[x], true) {
+                stack.extend(p.blocks[x].exit.successors());
+            }
+        }
+        false
+    };
+    let ends: Vec<usize> =
+        (0..n).filter(|&b| matches!(p.blocks[b].exit, ir::Exit::End) && index[b] != usize::MAX).collect();
+    !ends.is_empty() && barriers.iter().all(|&b| !looped(b) && ends.iter().all(|&e| dominates(b, e)))
+}
+
 /// Which programs get the branches that close or leave their loops taken by each host wave
 /// together where cross-lane code depends on the wave ([`emit_program`]). `LEONIDA_LOOPS_WAVE`:
-/// - unset or `0`: none, as before;
-/// - `1`: console wave64 compute programs on a host of 32-lane waves;
+/// - unset or `1`: console wave64 compute programs on a host of 32-lane waves;
+/// - `0`: none;
 /// - `2`: every compute program.
 ///
-/// Off until it has run in the game: the fork it is from has it on, for the water's tile
-/// list, on another set of forms (its host waves meet in pairs where this tree runs each on
-/// its own or pairs lanes in a thread), and here `1` is another translation for many
-/// programs. Counted offline for 32-lane waves over the title's compute programs but the
+/// Counted offline for 32-lane waves over the title's compute programs but the
 /// 1,004 of the ray-tracing resolve (the 456 of them looked at are of console waves of 32,
 /// which `1` leaves alone): of 1,551 (1,043 of console wave64) 159 are translated with their
 /// loops' branches each host wave's, every one in the form it had; 45 more have such
@@ -1272,18 +1395,18 @@ fn loops_wave(native: &NativeProgram) -> bool {
     if native.stage != HwStage::Cs {
         return false;
     }
-    #[cfg(test)]
-    let asked = TEST_LOOPS_WAVE.get();
-    #[cfg(not(test))]
-    let asked: Option<u8> = None;
-    let mode = asked.unwrap_or_else(|| {
+    let default_mode = || {
         static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
         *MODE.get_or_init(|| match std::env::var("LEONIDA_LOOPS_WAVE").ok().as_deref().map(str::trim) {
-            Some("1") => 1,
+            Some("0") => 0,
             Some("2") => 2,
-            _ => 0,
+            _ => 1,
         })
-    });
+    };
+    #[cfg(test)]
+    let mode = TEST_LOOPS_WAVE.get().unwrap_or_else(default_mode);
+    #[cfg(not(test))]
+    let mode = default_mode();
     match mode {
         1 => native.wave64 && lower::host_max_wave() == 32,
         2 => true,
@@ -1477,7 +1600,10 @@ fn emit_program_plain(
         EarlyDepth::Off => Some(1),
         EarlyDepth::Exports => Some(2),
     };
-    if let Some(n) = counted {
+    // (A masked twin, `with_pixel_mask`, is the same program once more: not counted again.)
+    if let Some(n) = counted
+        && !lower::pixel_mask_form()
+    {
         EARLY_DEPTH_COUNTS[n].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     let wave_size = l.wave_size;
@@ -2377,7 +2503,7 @@ mod tests {
 
     /// A pixel shader writing a constant colour.
     #[cfg(windows)]
-    fn constant_color() -> Vec<u8> {
+    pub(super) fn constant_color() -> Vec<u8> {
         let mut s = Shader::new(true);
         s.outputs.push(SigElement {
             name: "SV_Target".into(),
@@ -2612,6 +2738,128 @@ mod tests {
                 })
                 .collect();
             assert!(bad.is_empty(), "{label}: {} of {} texels: {:?}", bad.len(), lit.len(), bad[0]);
+        }
+    }
+
+    /// A pixel program translated for the console's sample mask ([`with_pixel_mask`]) draws only
+    /// the pixels of each 2x2 quad whose bit the host's dword sets ([`USER_PIXEL_MASK`]), under a
+    /// mesh program as the title draws its fading levels of detail: with `SV_Position` in its
+    /// signature and without (the translation then adds one). Complementary masks cover every
+    /// pixel once. On the card and on WARP, where they have mesh shaders.
+    /// From trustno1-coder/VIctory-NVIDIA 0938dd9 (GPL-3.0-or-later).
+    #[test]
+    #[cfg(windows)]
+    fn a_pixel_mask_draws_only_its_pixels_of_each_quad() {
+        use super::host::{Draw, Host, Root};
+        use windows::Win32::Graphics::Direct3D12::{D3D12_SHADER_VISIBILITY_MESH, D3D12_SHADER_VISIBILITY_PIXEL};
+        let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let sig = |name: &str, kind: u8, interp: u8, usage: u8| SigElement {
+            name: name.into(),
+            index: 0,
+            kind,
+            comp: 9,
+            interp,
+            row: Some(0),
+            col: 0,
+            cols: 4,
+            usage,
+            half: false,
+        };
+        let out = sig("SV_Target", 16, 0, 15);
+        let position = sig("SV_Position", 3, 4, 3);
+        // White: v0..v3 = 1.0, exported to mrt0.
+        let words = [
+            0x7E00_02F2u32, // v_mov_b32 v0, 1.0
+            0x7E02_02F2,    // v_mov_b32 v1, 1.0
+            0x7E04_02F2,    // v_mov_b32 v2, 1.0
+            0x7E06_02F2,    // v_mov_b32 v3, 1.0
+            0xF800_180F,
+            0x0302_0100, // exp mrt0 v0, v1, v2, v3 done vm
+            0xBF81_0000,
+        ];
+        let ms = triangle_mesh(TRIANGLE).unwrap();
+        // (Where the mesh program writes the position, as the host asks for it.)
+        let form = PixelMask { position_row: position_row(&ms.dxil) };
+        assert!(form.position_row.is_some());
+        let translate = |inputs: &[SigElement], input_addr: u32, masked: bool| {
+            let native = emit_native(&words, input_addr);
+            let isg1 = container::signature(inputs, true);
+            let osg1 = container::signature(std::slice::from_ref(&out), false);
+            let bytes = crate::dxbc::build(&[(FourCC::ISG1, &isg1), (FourCC::OSG1, &osg1)]);
+            let c = Container::parse(&bytes).unwrap();
+            let p = ir::build(&native.patched_code(), native.wave64, native.vgprs).unwrap();
+            let st = structure::structure(&p).unwrap();
+            let res = resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
+            let io = io::raise(&p, &native).unwrap();
+            let run = || emit(&c, &native, &p, &st, &io, &res);
+            let ps = if masked { with_pixel_mask(form, run) } else { run() }.unwrap();
+            if let Some(path) = super::validator::Validator::default_path() {
+                let mut v = super::validator::Validator::load(Some(&path)).unwrap();
+                v.validate(&mut ps.dxil.clone()).unwrap();
+            }
+            ps
+        };
+        let mut ran = false;
+        for (label, warp) in [("hardware", false), ("warp", true)] {
+            let Ok(host) = Host::new(warp) else {
+                continue;
+            };
+            for (signature, inputs, input_addr) in [
+                ("with SV_Position", vec![position.clone()], 1 << 1 | 1 << 8 | 1 << 9),
+                ("without SV_Position", vec![], 1 << 1),
+            ] {
+                let mut lit_by_mask = Vec::new();
+                for (mask, masked) in [(0xf, false), (0b0110, true), (0b1001, true), (0b0001, true), (0b1110, true), (0, true)] {
+                    let ps = translate(&inputs, input_addr, masked);
+                    let word = ps.user_data.iter().find(|u| u.root == RootType::Other(USER_PIXEL_MASK));
+                    assert_eq!(word.is_some(), masked, "{label} {signature}: the mask's dword");
+                    let mut data = vec![0; ps.user_data_dwords().max(1) as usize];
+                    if let Some(u) = word {
+                        data[u.index as usize] = mask;
+                    }
+                    let Ok(root) = host.root_signature_for(&[(&ms, D3D12_SHADER_VISIBILITY_MESH), (&ps, D3D12_SHADER_VISIBILITY_PIXEL)])
+                    else {
+                        continue;
+                    };
+                    let Ok(pso) = host.mesh_pipeline_with(&root, &ms.dxil, &ps.dxil) else {
+                        eprintln!("no mesh pipeline on {label}; skipped");
+                        continue;
+                    };
+                    let texels = host
+                        .draw(
+                            &root,
+                            &pso,
+                            &Draw {
+                                roots: vec![(0, Root::Constants(vec![0])), (1, Root::Constants(data))],
+                                textures: &[],
+                                samplers: &[],
+                                vertices: &[],
+                                stride: 0,
+                                size: (16, 16),
+                                mesh_groups: 1,
+                            },
+                        )
+                        .unwrap_or_else(|e| panic!("{label}: draw: {e}"));
+                    let lit: Vec<bool> = texels.iter().map(|t| t[0] != 0.0).collect();
+                    for (n, &on) in lit.iter().enumerate() {
+                        let (x, y) = (n % 16, n / 16);
+                        let want = mask >> quad_place(x as f32 + 0.5, y as f32 + 0.5) & 1 == 1;
+                        assert_eq!(on, want, "{label} {signature} mask {mask:#06b}: pixel ({x}, {y})");
+                    }
+                    lit_by_mask.push((mask, lit));
+                    ran = true;
+                }
+                // Complementary pairs cover every pixel exactly once.
+                for pair in [[0b0110, 0b1001], [0b0001, 0b1110]] {
+                    let found = pair.map(|m| lit_by_mask.iter().find(|l| l.0 == m).map(|l| &l.1));
+                    if let [Some(a), Some(b)] = found {
+                        assert!(a.iter().zip(b).all(|(a, b)| a != b), "{label} {signature}: {pair:?}");
+                    }
+                }
+            }
+        }
+        if !ran {
+            eprintln!("no device with mesh shaders; skipped");
         }
     }
 
@@ -3202,7 +3450,9 @@ mod tests {
                     &root,
                     &pso,
                     &super::host::Dispatch {
-                        roots: vec![(0, super::host::Root::Constants(vec![s0, 0, 0, 0, 0]))],
+                        roots: std::iter::once((0, super::host::Root::Constants(vec![s0, 0, 0, 0, 0])))
+                            .chain(super::host::strides_root(&cs, vec![0; views.len()]))
+                            .collect(),
                         views: &views,
                         samplers: &[],
                         groups: [1, 1, 1],
@@ -3956,5 +4206,291 @@ mod barycentric_tests {
         let [e0, e1] = exp_mrt0(4);
         let words = [0xC812_0000, e0, e1, S_ENDPGM];
         assert!(pixel(&words, PERSP_CENTER).is_err());
+    }
+
+    /// A pixel program translated for the console's sample mask ([`with_pixel_mask`]) reads one
+    /// dword the host sets ([`USER_PIXEL_MASK`]), has `SV_Position` in its input signature
+    /// (given one where [`PixelMask::position_row`] says, after its other rows without one, when
+    /// it had none; its own kept when it had one) and loses the early depth test the switch gave
+    /// it (a discarded pixel must not write depth); the plain translation has none of that, and is
+    /// the same after a masked one (the thread's choice goes back). dxil.dll, where there is one,
+    /// takes every translation.
+    #[test]
+    fn a_masked_pixel_program_reads_the_mask_and_loses_early_depth() {
+        let el = |name: &str, kind: u8, row: u32, interp: u8| SigElement { interp, usage: 15, ..element(name, kind, row) };
+        let translate = |inputs: &[SigElement], input_addr: u32, mask: Option<PixelMask>| {
+            EARLY_DEPTH_FOR_TESTS.with(|c| c.set(Some(true)));
+            // TEXCOORD0.x, interpolated (attr 0, row 0), exported to mrt0.
+            let words = [0xC808_0000u32, 0xC809_0001, 0xF800_180F, 0x0202_0202, 0xBF81_0000];
+            let native = NativeProgram {
+                stage: HwStage::Ps,
+                wave64: false,
+                vgprs: 4,
+                layout: vec![],
+                used: vec![],
+                io: StageIo::Ps {
+                    inputs: vec![PsInput {
+                        usage: Usage::Generic,
+                        row: 0,
+                        mask: 0b1111,
+                        attr: 0,
+                        flat: false,
+                        fp16: false,
+                        pack2: false,
+                        row2: 0,
+                    }],
+                    input_addr,
+                    db_shader_control: 0x1450,
+                    patches: vec![],
+                },
+                code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+            };
+            let isg1 = container::signature(inputs, true);
+            let osg1 = container::signature(&[el("SV_Target", 16, 0, 0)], false);
+            let bytes = crate::dxbc::build(&[(FourCC::ISG1, &isg1), (FourCC::OSG1, &osg1)]);
+            let c = Container::parse(&bytes).unwrap();
+            let p = ir::build(&native.patched_code(), native.wave64, native.vgprs).unwrap();
+            let st = structure::structure(&p).unwrap();
+            let res = resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
+            let io = io::raise(&p, &native).unwrap();
+            let run = || {
+                let parts = lower::Parts {
+                    native: &native,
+                    p: &p,
+                    st: &st,
+                    io: &io,
+                    res: &res,
+                    inputs: signature(c.part(FourCC::ISG1).unwrap().data).unwrap(),
+                    outputs: signature(c.part(FourCC::OSG1).unwrap().data).unwrap(),
+                    prims: vec![],
+                    mesh_stride: 0,
+                };
+                let early = lower::lower(&parts).unwrap().early_depth;
+                (early, emit(&c, &native, &p, &st, &io, &res).unwrap())
+            };
+            let (early, ps) = match mask {
+                Some(mask) => with_pixel_mask(mask, run),
+                None => run(),
+            };
+            EARLY_DEPTH_FOR_TESTS.with(|c| c.set(None));
+            assert!(!lower::pixel_mask_form(), "the thread's choice goes back");
+            #[cfg(windows)]
+            if let Ok(mut v) = super::validator::Validator::load(super::validator::Validator::default_path().as_deref()) {
+                v.validate(&mut ps.dxil.clone()).unwrap();
+            }
+            let out = Container::parse(&ps.dxil).unwrap();
+            let read = signature(out.part(FourCC::ISG1).unwrap().data).unwrap();
+            (early, ps, read)
+        };
+        let attribute = el("TEXCOORD", 0, 0, 2);
+        let position = el("SV_Position", 3, 1, 4);
+        // (Input address: the perspective centre's barycentrics; POS_X and POS_Y as well.)
+        let without = (vec![attribute.clone()], PERSP_CENTER);
+        let with = (vec![attribute.clone(), position], PERSP_CENTER | 1 << 8 | 1 << 9);
+        // (inputs, the row asked for, the row the position is read from)
+        for ((inputs, input_addr), asked, read) in
+            [(&without, None, 1), (&without, Some(3), 3), (&with, None, 1), (&with, Some(3), 1)]
+        {
+            let had = inputs.iter().any(|e| e.kind == 3);
+            let what = format!("had SV_Position {had}, row {asked:?}");
+            let (early, plain, plain_inputs) = translate(inputs, *input_addr, None);
+            assert!(early, "the plain translation keeps the early test");
+            assert!(plain.user_data.iter().all(|u| u.root != RootType::Other(USER_PIXEL_MASK)));
+            assert_eq!(plain_inputs.iter().any(|e| e.kind == 3), had);
+            let (early, masked, masked_inputs) = translate(inputs, *input_addr, Some(PixelMask { position_row: asked }));
+            assert!(!early, "{what}: no early depth test in the masked form");
+            let words: Vec<_> = masked.user_data.iter().filter(|u| u.root == RootType::Other(USER_PIXEL_MASK)).collect();
+            assert_eq!(words.len(), 1, "{what}: one mask dword");
+            assert_eq!((words[0].slot, words[0].dword), (0, 0));
+            assert!(masked.user_data_dwords() > words[0].index, "the root constants cover the mask");
+            let positions: Vec<_> = masked_inputs.iter().filter(|e| e.kind == 3).collect();
+            assert_eq!(positions.len(), 1, "{what}: one position");
+            let attribute_row = masked_inputs.iter().find(|e| e.kind == 0).and_then(|e| e.row);
+            assert_eq!(attribute_row, Some(0), "{what}: the attribute keeps its row");
+            assert_eq!(positions[0].row, Some(read), "{what}: the position's row");
+            assert_ne!(masked.dxil, plain.dxil);
+            // The plain translation again: as before the masked one.
+            assert_eq!(translate(inputs, *input_addr, None).1, plain);
+        }
+    }
+
+    /// A masked pixel program given the `SV_Position` its console signature lacks links to a
+    /// vertex program that writes the position before its attribute (row 0) or after it (row 2),
+    /// reading it from the row the vertex program writes it in ([`position_row`]), and draws the
+    /// attribute in the pixels of each quad the mask keeps. On the card and on WARP. (In a row
+    /// after its own instead, as trustno1-coder/VIctory-NVIDIA 0938dd9 has it, the pipeline with a
+    /// vertex program that writes the position in row 0 was refused, E_INVALIDARG, by the default
+    /// adapter of a PC with an RTX 4060 Ti, driver 616.64, 2026-11-28.)
+    #[test]
+    #[cfg(windows)]
+    fn a_masked_pixel_program_reads_the_position_where_the_vertex_program_writes_it() {
+        use super::bitcode::{Attr, Term};
+        use super::host::{Draw, Host, Root};
+        use super::shader::Shader;
+        let _one = super::valu_tests::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        // The vertex program: POSITION and TEXCOORD in; SV_Position (in row `at`) and TEXCOORD
+        // (row 1) out.
+        let vertex = |at: u32| {
+            let mut s = Shader::new(false);
+            s.inputs = vec![element("POSITION", 0, 0), element("TEXCOORD", 0, 1)];
+            for e in &mut s.inputs {
+                e.usage = 15;
+            }
+            s.outputs = vec![element("SV_Position", 3, at), element("TEXCOORD", 0, 1)];
+            for (i, e) in s.outputs.iter_mut().enumerate() {
+                e.usage = 15;
+                e.interp = if i == 0 { 4 } else { 2 };
+            }
+            for id in 0..2 {
+                for col in 0..4 {
+                    let args = [s.m.i32(id), s.m.i32(0), s.m.i8(col), s.m.undef(s.t.i32)];
+                    let v = s.op(s.entry, "loadInput.f32", Attr::ReadNone, s.t.f32, 4, &args);
+                    let args = [s.m.i32(id), s.m.i32(0), s.m.i8(col), v];
+                    s.op(s.entry, "storeOutput.f32", Attr::NoUnwind, s.t.void, 5, &args);
+                }
+            }
+            s.m.terminate(s.entry, Term::Ret);
+            let vs = HostShader {
+                stage: HwStage::Vs,
+                dxil: s.finish(),
+                user_data: Vec::new(),
+                samplers: Vec::new(),
+                static_samplers: Vec::new(),
+                root_cbvs: Vec::new(),
+                root_srvs: Vec::new(),
+                root_uavs: Vec::new(),
+                root_indexed_views: Vec::new(),
+                half_views: Vec::new(),
+            };
+            validate(&vs);
+            assert_eq!(position_row(&vs.dxil), Some(at));
+            vs
+        };
+        // The pixel program: TEXCOORD0.x (attr 0, in row 1 of its signature) to mrt0.
+        let words = [0xC808_0000u32, 0xC809_0001, 0xF800_180F, 0x0202_0202, S_ENDPGM];
+        let translate = |mask: Option<PixelMask>| {
+            let native = NativeProgram {
+                stage: HwStage::Ps,
+                wave64: false,
+                vgprs: 4,
+                layout: vec![],
+                used: vec![],
+                io: StageIo::Ps {
+                    inputs: vec![PsInput {
+                        usage: Usage::Generic,
+                        row: 1,
+                        mask: 0b1111,
+                        attr: 0,
+                        flat: false,
+                        fp16: false,
+                        pack2: false,
+                        row2: 0,
+                    }],
+                    input_addr: PERSP_CENTER,
+                    db_shader_control: 0,
+                    patches: vec![],
+                },
+                code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+            };
+            let target = SigElement { usage: 15, ..element("SV_Target", 16, 0) };
+            let isg1 = container::signature(&[element("TEXCOORD", 0, 1)], true);
+            let osg1 = container::signature(&[target], false);
+            let bytes = crate::dxbc::build(&[(FourCC::ISG1, &isg1), (FourCC::OSG1, &osg1)]);
+            let c = Container::parse(&bytes).unwrap();
+            let p = ir::build(&native.patched_code(), native.wave64, native.vgprs).unwrap();
+            let st = structure::structure(&p).unwrap();
+            let res = resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
+            let io = io::raise(&p, &native).unwrap();
+            let run = || emit(&c, &native, &p, &st, &io, &res);
+            let ps = match mask {
+                Some(mask) => with_pixel_mask(mask, run),
+                None => run(),
+            };
+            if let Ok(ps) = &ps {
+                validate(ps);
+            }
+            ps
+        };
+        // Where the attribute is, the position is not looked for: that form is refused.
+        assert!(translate(Some(PixelMask { position_row: Some(1) })).is_err());
+        // One triangle covers an 8x8 target, with attribute values 2, 6, 10.
+        let vertices = [
+            -1.0, 1.0, 0.5, 1.0, 2.0, 0.0, 0.0, 0.0, -1.0, -3.0, 0.5, 1.0, 6.0, 0.0, 0.0, 0.0, 3.0, 1.0, 0.5, 1.0, 10.0, 0.0,
+            0.0, 0.0,
+        ];
+        let mut ran = 0;
+        for (backend, warp) in [("hardware", false), ("WARP", true)] {
+            let Ok(host) = Host::new(warp) else { continue };
+            for at in [0, 2] {
+                let vs = vertex(at);
+                let form = PixelMask { position_row: position_row(&vs.dxil) };
+                for (mask, masked) in [(0xf, false), (0b0110, true), (0b1001, true)] {
+                    let ps = translate(masked.then_some(form)).unwrap();
+                    let mut data = vec![0; ps.user_data_dwords().max(1) as usize];
+                    if let Some(u) = ps.user_data.iter().find(|u| u.root == RootType::Other(USER_PIXEL_MASK)) {
+                        data[u.index as usize] = mask;
+                    }
+                    let what = format!("{backend}, position in row {at}, mask {mask:#06b}");
+                    let (root, pso) = host.pipeline(&vs, &ps).unwrap_or_else(|e| panic!("{what}: the pipeline links: {e}"));
+                    let out = host
+                        .draw(
+                            &root,
+                            &pso,
+                            &Draw {
+                                roots: vec![(1, Root::Constants(data))],
+                                textures: &[],
+                                samplers: &[],
+                                vertices: &vertices,
+                                stride: 32,
+                                size: (8, 8),
+                                mesh_groups: 0,
+                            },
+                        )
+                        .unwrap_or_else(|e| panic!("{what}: draw: {e}"));
+                    for (n, texel) in out.iter().enumerate() {
+                        let (x, y) = (n % 8, n / 8);
+                        let kept = mask >> quad_place(x as f32 + 0.5, y as f32 + 0.5) & 1 == 1;
+                        // (The attribute runs from 2 to 6 down the target: never 0 where drawn.)
+                        assert_eq!(texel[0] != 0.0, kept, "{what}: pixel ({x}, {y}) {texel:?}");
+                    }
+                }
+            }
+            ran += 1;
+        }
+        if ran == 0 {
+            eprintln!("no D3D12 device; skipped");
+        }
+    }
+
+    /// The place in its quad the masked program computes from a pixel's centre, and the pixels
+    /// of the console's sample masks the host gives it: complementary masks keep complementary
+    /// pixels, a mask that keeps every pixel's sample 0 is none.
+    #[test]
+    fn the_sample_mask_keeps_pixels_by_their_place_in_the_quad() {
+        assert_eq!(quad_place(0.5, 0.5), 0);
+        assert_eq!(quad_place(1.5, 0.5), 1);
+        assert_eq!(quad_place(2.5, 1.5), 2);
+        assert_eq!(quad_place(1919.5, 1079.5), 3);
+        assert_eq!(quad_pixels(u64::MAX), None);
+        // Sample 0 of each pixel is what counts.
+        assert_eq!(quad_pixels(0x0001_0001_0001_0001), None);
+        assert_eq!(quad_pixels(0), Some(0));
+        assert_eq!(quad_pixels(0x0000_0000_0000_ffff), Some(0b0001));
+        assert_eq!(quad_pixels(0xffff_ffff_ffff_0000), Some(0b1110));
+        assert_eq!(quad_pixels(0x0000_ffff_ffff_0000), Some(0b0110));
+        assert_eq!(quad_pixels(0xffff_0000_0000_ffff), Some(0b1001));
+        assert_eq!(quad_pixels(0xfffe_fffe_fffe_fffe), Some(0));
+        for mask in [0x0000_ffff_ffff_0000u64, 0x0000_0000_0000_ffff, 0x0f0f_f0f0_00ff_ff00] {
+            let (a, b) = (quad_pixels(mask).unwrap(), quad_pixels(!mask).unwrap());
+            assert_eq!(a ^ b, 0xf, "{mask:#018x}");
+        }
+        // Every pixel of a 4x4 block is kept by exactly one of two complementary masks.
+        let (a, b) = (quad_pixels(0x0000_ffff_ffff_0000).unwrap(), quad_pixels(0xffff_0000_0000_ffff).unwrap());
+        for y in 0..4 {
+            for x in 0..4 {
+                let place = quad_place(x as f32 + 0.5, y as f32 + 0.5);
+                assert_ne!(a >> place & 1, b >> place & 1, "({x}, {y})");
+            }
+        }
     }
 }

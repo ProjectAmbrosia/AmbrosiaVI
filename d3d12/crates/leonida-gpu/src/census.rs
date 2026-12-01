@@ -218,8 +218,15 @@ pub(crate) fn made_at(resource: &ID3D12Resource, what: &'static str, at: &'stati
 /// what has memory of its own.
 #[track_caller]
 pub(crate) fn placed(resource: &ID3D12Resource, what: &'static str) {
+    placed_at(resource, what, Location::caller());
+}
+
+/// [`placed`] for a place given by the caller (a buffer placed in a block,
+/// [`crate::pool::small`]: the line that asked `Host::upload_buffer` and its
+/// like for it).
+pub(crate) fn placed_at(resource: &ID3D12Resource, what: &'static str, at: &'static Location<'static>) {
     let Ok(object) = resource.cast::<ID3D12Object>() else { return };
-    count(&object, tally(what, Location::caller(), INSIDE), allocation(resource));
+    count(&object, tally(what, at, INSIDE), allocation(resource));
 }
 
 /// A block of memory (a heap) was made, for what is placed in it.
@@ -331,10 +338,13 @@ pub(crate) fn log() {
     for line in lines(&stands()) {
         tracing::info!("{line}");
     }
-    let [waiting, handed] = crate::host::waiting_to_go();
+    let [waiting, handed, in_place, limit] = crate::host::waiting_to_go();
     tracing::info!(
         "memory, what waits to be let go: {waiting} objects let go that wait for the submissions that may use them (LEONIDA_BURY_LAG), \
-         {handed} handed to the thread that drops them and not dropped yet (LEONIDA_REAPER=0: dropped by the submitting thread)"
+         {handed} retired objects, landed host lists and lists' fronts handed to the thread that lets them go \
+         and not let go yet (LEONIDA_REAPER=0: let go by the submitting thread); \
+         {in_place} let go by the thread done with them instead, since the start, the reaper thread's line holding \
+         LEONIDA_REAPER_LIMIT={limit} or more (0: no bound)"
     );
 }
 
