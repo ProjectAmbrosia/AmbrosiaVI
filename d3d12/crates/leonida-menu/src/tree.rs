@@ -1,4 +1,4 @@
-//! Leonida's pages, grouped as classic single-player trainers group them,
+//! Ambrosia's pages, grouped as classic single-player trainers group them,
 //! and the backend behind them: the runtime's own settings for what the
 //! runtime can do itself (DLSS's sharpness, the numbers panel, screenshots,
 //! recording, the frame-rate cap, the title's clock rate), [`GameActions`]
@@ -25,7 +25,7 @@ const DISPLAY: usize = 11;
 const MENU: usize = 12;
 
 /// The Lua mods' page, when the mods run (`crate::mods`): the first page
-/// after Leonida's own, and the mods' pages follow it.
+/// after Ambrosia's own, and the mods' pages follow it.
 pub const MODS: usize = MENU + 1;
 
 /// Frame-rate caps offered: the title's own pace, frames a second, none.
@@ -432,7 +432,7 @@ pub fn pages() -> Vec<Page> {
     pages
 }
 
-/// Leonida's pages and, while the Lua mods run, the Mods page and theirs
+/// Ambrosia's pages and, while the Lua mods run, the Mods page and theirs
 /// (a "Mods" item last on the main page).
 pub fn pages_with_mods() -> Vec<Page> {
     with_mods(pages(), crate::mods::enabled())
@@ -563,7 +563,7 @@ impl Backend for Leonida {
             }
             ("settings.about", _) => {
                 return Ok(Some(format!(
-                    "Leonida {} trainer menu. F4 opens and closes it; arrows or the number pad move, Enter or 5 selects, Backspace or 0 goes back. Single player only.",
+                    "Ambrosia {} trainer menu. F4 opens and closes it; arrows or the number pad move, Enter or 5 selects, Backspace or 0 goes back. Single player only.",
                     env!("CARGO_PKG_VERSION")
                 )));
             }

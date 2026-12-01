@@ -1,4 +1,4 @@
-# Leonida — Hướng dẫn bắt đầu nhanh (`vi`)
+# Ambrosia — Hướng dẫn bắt đầu nhanh (`vi`)
 
 > [!NOTE]
 > Tài liệu tiếng Anh ([`README.md`](../../../README.md), [`CONTRIBUTING.md`](../../../CONTRIBUTING.md) và
@@ -6,9 +6,9 @@
 > dẫn ổn định về cài đặt và biên dịch (đồng bộ với commit `507029d1`). Trạng thái dự án thay đổi hằng ngày
 > được ghi trong [`README.md`](../../../README.md).
 
-## Leonida là gì
+## Ambrosia là gì
 
-Leonida là dự án biên dịch lại tĩnh (static recompilation) của Grand Theft Auto VI (bản Xbox Series) để chạy
+Ambrosia là dự án biên dịch lại tĩnh (static recompilation) của Grand Theft Auto VI (bản Xbox Series) để chạy
 nguyên bản trên Windows. Nó được biên dịch **trên PC của bạn, từ bản sao trò chơi của chính bạn**. CPU của
 Xbox Series là x86-64 giống PC, nên mã của trò chơi được nạp và chạy trực tiếp, còn phần mềm hệ thống của máy
 console được cài đặt lại dưới dạng các shim. Các chương trình GPU RDNA2 biên dịch sẵn của console được dịch

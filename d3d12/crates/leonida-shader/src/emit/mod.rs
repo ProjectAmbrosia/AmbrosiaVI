@@ -180,8 +180,7 @@ thread_local! {
     static EARLY_DEPTH_FOR_TESTS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// `LEONIDA_EARLY_DEPTH=1` (off unless asked for): a pixel program whose
-/// console code tests depth and stencil before it runs
+/// A pixel program whose console code tests depth and stencil before it runs
 /// ([`DEPTH_BEFORE_SHADER`]) gets D3D12's early depth-stencil test too (the
 /// DXIL shader flag ForceEarlyDepthStencil). After
 /// trustno1-coder/VIctory-NVIDIA 41b4a05 (GPL-3.0; a hand port, with its
@@ -208,15 +207,20 @@ thread_local! {
 /// depth. Expected to be the black squares at a glass door's foot; not
 /// confirmed in a run yet.
 ///
+/// `LEONIDA_EARLY_DEPTH=0` leaves the late test (the switch's first form, off
+/// unless asked for; the launcher has set `1` since 2026-11-27, and on is the
+/// default since 2026-11-29 so that every start gets it).
+///
 /// Part of the translation: the shader cache keys on it (every `LEONIDA_*`
-/// name the translator reads joins the key, [`translation_fingerprint`]).
+/// name the translator reads joins the key, [`translation_fingerprint`], and
+/// so does this default).
 pub fn early_depth() -> bool {
     #[cfg(test)]
     if let Some(on) = EARLY_DEPTH_FOR_TESTS.with(std::cell::Cell::get) {
         return on;
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LEONIDA_EARLY_DEPTH").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("LEONIDA_EARLY_DEPTH").is_none_or(|v| v != "0"))
 }
 
 /// What a pixel program gets of its console code's early depth test.
@@ -226,7 +230,7 @@ pub(crate) enum EarlyDepth {
     NotAsked,
     /// D3D12's early test ([`early_depth`] on).
     Given,
-    /// The late test: [`early_depth`] is off.
+    /// The late test: [`early_depth`] is off (`LEONIDA_EARLY_DEPTH=0`).
     Off,
     /// The late test: the program writes depth or stencil, which the early
     /// test would not take.
@@ -407,6 +411,8 @@ pub fn translation_fingerprint() -> Vec<u8> {
     out.extend_from_slice(&shader::raw_views().to_le_bytes());
     out.extend_from_slice(&loop_limit().to_le_bytes());
     out.push(group_sync());
+    // The effective early-depth default, not only a set `LEONIDA_EARLY_DEPTH`.
+    out.push(early_depth() as u8);
     out.extend_from_slice(&shader_opt().to_le_bytes());
     out.push(paired_lanes() as u8);
     out
@@ -1911,6 +1917,20 @@ mod tests {
         for kind in 17..=20 {
             assert_eq!(early_depth_of(glass, &[el(16), el(kind)], true), EarlyDepth::Exports);
         }
+    }
+
+    /// The early depth test changes what is translated, so the shader
+    /// cache's key changes with its effective value, not only with a set
+    /// `LEONIDA_EARLY_DEPTH` (a changed default must not reuse old shaders).
+    #[test]
+    fn the_fingerprint_carries_the_early_depth_test() {
+        let with = |on: bool| {
+            EARLY_DEPTH_FOR_TESTS.with(|c| c.set(Some(on)));
+            let key = super::translation_fingerprint();
+            EARLY_DEPTH_FOR_TESTS.with(|c| c.set(None));
+            key
+        };
+        assert_ne!(with(false), with(true));
     }
 
     /// A pixel program whose console code tests depth before it declares

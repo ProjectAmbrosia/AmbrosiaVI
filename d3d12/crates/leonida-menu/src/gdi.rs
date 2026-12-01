@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(a.glyphs.len(), 95);
         let g = a.glyph('W').unwrap();
         assert!(g.width > 4 && g.height > 4 && g.alpha.contains(&255));
-        assert!(a.measure("Leonida") > 40);
+        assert!(a.measure("Ambrosia") > 40);
         assert!(a.glyph(' ').unwrap().advance > 0);
     }
 }

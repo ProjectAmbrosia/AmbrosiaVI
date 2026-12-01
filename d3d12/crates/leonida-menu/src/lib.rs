@@ -1,10 +1,10 @@
-//! Leonida's in-game trainer menu (`LEONIDA_MENU=0` turns it off; F4, or
+//! Ambrosia's in-game trainer menu (`LEONIDA_MENU=0` turns it off; F4, or
 //! RB with d-pad Left, opens and closes it; `LEONIDA_MENU_OPEN=1` starts it
 //! open). It stands beside the renderer's own F1 settings menu and F3
 //! numbers panel (`leonida-gpu`, `host/menu.rs` and `host/panel.rs`).
 //!
 //! - [`model`]: pages, items, the cursor and its back stack.
-//! - [`tree`]: Leonida's pages and the backend behind them.
+//! - [`tree`]: Ambrosia's pages and the backend behind them.
 //! - [`actions`]: the features that need the title's scripts (none can be
 //!   done yet; `docs/mod-menu.md`).
 //! - [`knobs`]: the run-time settings the rest of the runtime reads, those

@@ -259,7 +259,7 @@ that budget is split between them and passed to `rpf9dump` as `--jobs`. A solo a
 every core. Progress lines include percent and a rough ETA for translation shards, asset steps, and overall stage
 completion.
 
-On an interactive terminal, a LEONIDA setup screen lets you set jobs and whether stages overlap, then a key-switchable
+On an interactive terminal, an Ambrosia setup screen lets you set jobs and whether stages overlap, then a key-switchable
 per-stage log view (`1`–`4` / `Tab`) keeps parallel output demuxed; full stage logs go under `work/logs/`. Use
 `--no-tui` (or redirect stdout) for the plain console.
 
@@ -314,7 +314,7 @@ in `<work>/shaders/spirv` using `shader_path.txt` beside `gta6rt.exe`. Set `LEON
 
 ### Starting the game: the launcher
 
-Double-click **`Launcher.bat`** (Linux: `python3 tools/leonida_launcher.py`) for the Leonida Launcher: a window with a
+Double-click **`Launcher.bat`** (Linux: `python3 tools/leonida_launcher.py`) for the Ambrosia Launcher: a window with a
 PLAY button, the game and data folders, the runtime's options (DLSS, ray tracing, Smooth Motion, and so on), the mod
 list and a few tools. PLAY runs `scripts\play-d3d12.ps1` for you. It needs only Python and Tkinter, and is described in
 [docs/launcher.md](docs/launcher.md).

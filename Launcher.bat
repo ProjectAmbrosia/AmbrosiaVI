@@ -1,5 +1,5 @@
 @echo off
-title Leonida - Launcher
+title Ambrosia - Launcher
 rem Double-click to open the launcher window: play, settings, mods, tools. It never touches the game package.
 setlocal
 cd /d "%~dp0"

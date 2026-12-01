@@ -1,4 +1,4 @@
-# Leonida — Guia rápido (`pt-PT`)
+# Ambrosia — Guia rápido (`pt-PT`)
 
 > [!NOTE]
 > A documentação em inglês ([`README.md`](../../../README.md), [`CONTRIBUTING.md`](../../../CONTRIBUTING.md) e
@@ -6,9 +6,9 @@
 > configuração e compilação (sincronizado com o commit `867d922f`). Para o estado diário do projeto, consulte o
 > [`README.md`](../../../README.md).
 
-## O que é o Leonida
+## O que é o Ambrosia
 
-O Leonida é um projeto de recompilação estática do Grand Theft Auto VI (Xbox Series) para correr nativamente no
+O Ambrosia é um projeto de recompilação estática do Grand Theft Auto VI (Xbox Series) para correr nativamente no
 Windows, construído **no seu PC a partir da sua própria cópia**. Os programas RDNA2 da consola são traduzidos para
 SPIR-V (Vulkan), os recursos são lidos diretamente do seu pacote e o software de sistema da consola é
 reimplementado em *shims*. Tudo isto acontece **no seu PC, com a sua própria cópia do jogo**.

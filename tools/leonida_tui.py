@@ -1,4 +1,4 @@
-"""Stdlib LEONIDA build console: setup form + switchable per-stage log panes.
+"""Stdlib Ambrosia build console: setup form + switchable per-stage log panes.
 
 No third-party TUI libraries. When stdin/stdout are not TTYs, callers skip this module.
 """
@@ -18,19 +18,19 @@ from dataclasses import dataclass
 STAGE_ORDER = ("shaders", "assets", "runtime", "pipelines")
 
 # Figlet-style wordmark (single block, ASCII only).
-LEONIDA_BANNER = [
-    r"  _     _____ ___  _   _ ___ ____    _    ",
-    r" | |   | ____/ _ \| \ | |_ _|  _ \  / \   ",
-    r" | |   |  _|| | | |  \| || || | | |/ _ \  ",
-    r" | |___| |__| |_| | |\  || || |_| / ___ \ ",
-    r" |_____|_____\___/|_| \_|___|____/_/   \_" + "\\",
+AMBROSIA_BANNER = [
+    '    _     __  __  ____   ____    ___   ____   ___     _',
+    '   / \\   |  \\/  || __ ) |  _ \\  / _ \\ / ___| |_ _|   / \\',
+    '  / _ \\  | |\\/| ||  _ \\ | |_) || | | |\\___ \\  | |   / _ \\',
+    ' / ___ \\ | |  | || |_) ||  _ < | |_| | ___) | | |  / ___ \\',
+    '/_/   \\_\\|_|  |_||____/ |_| \\_\\ \\___/ |____/ |___|/_/   \\_\\',
 ]
 
 # ANSI (used only when enable_ansi() succeeded).
 _RESET = "\033[0m"
 _BOLD = "\033[1m"
 _DIM = "\033[2m"
-_CYAN = "\033[36m"
+_ACCENT = "\033[95m"
 _GREEN = "\033[32m"
 _YELLOW = "\033[33m"
 _RED = "\033[31m"
@@ -635,7 +635,7 @@ def kill_live_processes() -> None:
 
 
 def run_setup(default_jobs: int | None = None, default_overlap: bool = True) -> SetupConfig:
-    """Interactive LEONIDA build setup. Esc keeps the defaults (clamped).
+    """Interactive Ambrosia build setup. Esc keeps the defaults (clamped).
 
     Up/Down select a row; Left/Right change its value; Enter starts; Esc keeps defaults.
     Selection paints only the label+value, not the full terminal width.
@@ -663,7 +663,7 @@ def run_setup(default_jobs: int | None = None, default_overlap: bool = True) -> 
 
     def draw() -> None:
         width, height = term_size()
-        rule = _c("=" * width, _DIM, _CYAN, on=ansi)
+        rule = _c("=" * width, _DIM, _ACCENT, on=ansi)
         thin = _c("-" * width, _DIM, on=ansi)
         jobs_text = f"  {'Jobs':<12} {jobs}"
         overlap_text = f"  {'Overlap':<12} {'yes' if overlap else 'no'}"
@@ -671,8 +671,8 @@ def run_setup(default_jobs: int | None = None, default_overlap: bool = True) -> 
         rows = [""] * height
         rows[0] = rule
         rows[1] = ""
-        for i, line in enumerate(LEONIDA_BANNER):
-            rows[2 + i] = _c(line[:width].ljust(width), _BOLD, _CYAN, on=ansi)
+        for i, line in enumerate(AMBROSIA_BANNER):
+            rows[2 + i] = _c(line[:width].ljust(width), _BOLD, _ACCENT, on=ansi)
         rows[7] = ""
         rows[8] = _c("  Build setup", _BOLD, _WHITE, on=ansi)
         rows[9] = thin
@@ -817,7 +817,7 @@ class _BoardStream:
 
 
 class LeonidaBoard:
-    """LEONIDA-branded live view with key-switchable stage panes."""
+    """Ambrosia-branded live view with key-switchable stage panes."""
 
     # Fixed chrome (1-based): rows 1–13 header (rule, banner, summary, tabs, pane-top rule);
     # PANE_TOP is the first log row; last 3 rows are thin / help / rule.
@@ -886,7 +886,7 @@ class LeonidaBoard:
             _active_board = None
         for c in self.consoles.values():
             c.close()
-        print(f"LEONIDA: stage logs in {self.log_dir}", flush=True)
+        print(f"AMBROSIA: stage logs in {self.log_dir}", flush=True)
         return False
 
     def _raw(self, text: str) -> None:
@@ -1028,7 +1028,7 @@ class LeonidaBoard:
         body = [""] * (pane_h - len(body)) + body
 
         ansi = self._ansi
-        rule = _c("=" * width, _DIM, _CYAN, on=ansi)
+        rule = _c("=" * width, _DIM, _ACCENT, on=ansi)
         thin = _c("-" * width, _DIM, on=ansi)
         tabs = []
         for i, s in enumerate(stages):
@@ -1039,7 +1039,7 @@ class LeonidaBoard:
             else:
                 tabs.append(_c(label, *style, on=ansi))
 
-        banner = [_c(line[:width].ljust(width), _BOLD, _CYAN, on=ansi) for line in LEONIDA_BANNER]
+        banner = [_c(line[:width].ljust(width), _BOLD, _ACCENT, on=ansi) for line in AMBROSIA_BANNER]
         scroll_hint = "  Up/Down/wheel scroll" if scroll else ""
         help_line = _c(
             (f"  Left/Right / Tab / 1-{len(stages)}  stage"
@@ -1100,7 +1100,7 @@ def capture_popen_kwargs() -> dict:
     """Popen kwargs that fold a child's output into the board instead of the console.
 
     On Windows, cmake/ninja/MSBuild often WriteConsole past a piped stdout when they still
-    have a console handle — that is the brief flash on top of the LEONIDA frame. CREATE_NO_WINDOW
+    have a console handle — that is the brief flash on top of the Ambrosia frame. CREATE_NO_WINDOW
     removes the console handle so those tools fall back to the pipe.
     """
     kw: dict = {

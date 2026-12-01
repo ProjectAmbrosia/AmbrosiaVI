@@ -1,6 +1,6 @@
 # The trainer menu
 
-Leonida's D3D12 runtime (`d3d12/`) has an in-game trainer menu, drawn by the runtime over the presented picture. It
+Ambrosia's D3D12 runtime (`d3d12/`) has an in-game trainer menu, drawn by the runtime over the presented picture. It
 is on by default; `LEONIDA_MENU=0` turns it off (no thread, no clock override, nothing drawn). Single player only:
 nothing in it touches other players, money or anything online.
 
@@ -61,8 +61,8 @@ not move the menu. `LEONIDA_MENU_OPEN` is the trainer's; the other `LEONIDA_MENU
 
 ## Look
 
-The classic single-player trainer layout, drawn by Leonida's own code: a blue gradient banner with the title in a
-script face, a black bar with the page's caption (light blue) and `n / N` (white), dark translucent rows with
+The classic single-player trainer layout, drawn by Ambrosia's own code: a purple gradient banner with the title in a
+script face, a black bar with the page's caption (pink) and `n / N` (white), dark translucent rows with
 white text, the selected row light with dark text, `>` on rows that open a page, on/off boxes for toggles,
 `< value >` for numbers and options on the selected row, a bar with the scroll arrows and a box with the selected
 item's help (amber when the item cannot work). 432 x 108 px banner, 34 px caption bar, 36 px rows, 11 rows at

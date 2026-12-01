@@ -352,8 +352,8 @@ the 255 dictionary entries has rotation bits outside modes 4 and 5.
 **Black squares at a glass door's foot.** 3,023 pixel programs ask for the depth test
 before they run (`DB_SHADER_CONTROL` bit 12); the translator read the word and did not
 use it, so the 705 first programs of the transparent passes store their tile masks and
-nearest depth for pixels the test rejects. `LEONIDA_EARLY_DEPTH=1` (off; after trustno1
-41b4a05) declares the early test. To check: the same view with and without it, and the
+nearest depth for pixels the test rejects. `LEONIDA_EARLY_DEPTH` (on since 2026-11-29,
+`0` off; after trustno1 41b4a05) declares the early test. To check: the same view with and without it, and the
 targets of `PS_AlphaVelocityDepthResolve` in a dump (`LEONIDA_DUMP_TARGETS=1`): the scene
 depth at an opaque edge in front of glass. Not ported: trustno1's stand-in for reflections
 after `CS_RayMiss` (2db59d4 and five more), which is where the blue comes from.

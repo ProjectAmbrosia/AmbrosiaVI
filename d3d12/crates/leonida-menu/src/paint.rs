@@ -1,5 +1,5 @@
 //! The menu as pixels, painted on the CPU when it changes. The look is the
-//! classic single-player trainer's: a blue banner with the title in a
+//! classic single-player trainer's: a purple banner with the title in a
 //! script face, a black bar with the page's caption and `n / N`, the rows
 //! (dark with light text; the selected one light with dark text), a bar
 //! with the scroll arrows and a box with the selected item's help.
@@ -32,10 +32,10 @@ const HELP_LINES: usize = 3;
 /// Straight RGBA.
 pub(crate) type Colour = [u8; 4];
 
-const BANNER_TOP: Colour = [44, 112, 222, 255];
-const BANNER_BOTTOM: Colour = [10, 38, 118, 255];
+const BANNER_TOP: Colour = [147, 51, 234, 255];
+const BANNER_BOTTOM: Colour = [76, 29, 149, 255];
 const BAR: Colour = [0, 0, 0, 240];
-const CAPTION: Colour = [112, 192, 255, 255];
+const CAPTION: Colour = [244, 114, 182, 255];
 const WHITE: Colour = [255, 255, 255, 255];
 const ROW_DARK: Colour = [14, 17, 24, 205];
 const ROW_LIGHT: Colour = [238, 238, 238, 255];
@@ -301,7 +301,7 @@ pub fn paint(view: &View, fonts: &Fonts) -> Layers {
         c.banner(0, 0, width, header);
         // A darker line under the banner.
         c.fill(0, header - px(2.0).max(1), width, header, [0, 0, 0, 90]);
-        let title = "Leonida";
+        let title = "Ambrosia";
         let tw = fonts.script.measure(title);
         let ty = baseline(&fonts.script, 0, header) + px(2.0);
         let shadow = px(2.0).max(1);

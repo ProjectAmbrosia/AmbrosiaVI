@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Leonida Launcher: a desktop window to start the port, set its options and look after it.
+"""Ambrosia Launcher: a desktop window to start the port, set its options and look after it.
 
 Pages: Play (the PLAY button, the launcher's output and the state), Settings (game and data folders, the switches of
 scripts/play-d3d12.ps1), Mods (the enabled switches of mods/*/mod.json), Tools (fetch NVIDIA's DLSS files, rebuild the
 runtime, open folders) and About. Settings are kept in a JSON file under the user's config folder
 (%APPDATA%\\Leonida\\launcher.json, ~/.config/leonida/launcher.json).
 
-Standard library only (Tkinter for the window). It is Leonida's own design: no artwork of the game, no company logos;
+Standard library only (Tkinter for the window). It is Ambrosia's own design: no artwork of the game, no company logos;
 the hero picture is the newest screenshot the user has made, read at run time, else a generated gradient.
 
     python -I tools/leonida_launcher.py           (Windows: Launcher.bat)
@@ -348,11 +348,11 @@ NAV = "#0a0d12"
 LINE = "#232b36"
 TEXT = "#e6e9ee"
 MUTED = "#8a94a3"
-ACCENT = "#22c3b0"
-ACCENT_DARK = "#159a8b"
+ACCENT = "#b45cf0"
+ACCENT_DARK = "#7c3aed"
 DANGER = "#d9534f"
 
-ABOUT = """Leonida is a compatibility runtime that runs your own copy of the Xbox Series build of GTA VI on a PC: a \
+ABOUT = """Ambrosia is a compatibility runtime that runs your own copy of the Xbox Series build of GTA VI on a PC: a \
 loader that maps the game's executable and a Direct3D 12 layer that draws its frames on your graphics card. It is an \
 unofficial, independent project. It is not made, endorsed or supported by the game's publisher, and it contains none of \
 the game: you build it from a copy you own, and nothing goes online.
@@ -391,7 +391,7 @@ def run_gui() -> int:
             self.vars: dict = {}
             self.current = ""
             self.nav_buttons: dict = {}
-            root.title("Leonida Launcher")
+            root.title("Ambrosia Launcher")
             root.configure(bg=BG)
             root.geometry("1100x700")
             root.minsize(900, 600)
@@ -439,9 +439,9 @@ def run_gui() -> int:
                         borderwidth=0)
             s.configure("Treeview.Heading", background=NAV, foreground=MUTED, relief="flat")
             s.map("Treeview", background=[("selected", ACCENT_DARK)])
-            s.configure("Play.TButton", background=ACCENT, foreground="#04201c", font=("Segoe UI", 18, "bold"),
+            s.configure("Play.TButton", background=ACCENT, foreground="#1a0630", font=("Segoe UI", 18, "bold"),
                         padding=(52, 14))
-            s.map("Play.TButton", background=[("active", "#3ad8c5"), ("disabled", LINE)],
+            s.map("Play.TButton", background=[("active", "#c77df5"), ("disabled", LINE)],
                   foreground=[("disabled", MUTED)])
             s.configure("Stop.TButton", background=DANGER, foreground="white", font=("Segoe UI", 12, "bold"),
                         padding=(24, 10))
@@ -451,7 +451,7 @@ def run_gui() -> int:
             nav = tk.Frame(self.root, bg=NAV, width=190)
             nav.grid(row=0, column=0, sticky="ns")
             nav.grid_propagate(False)
-            tk.Label(nav, text="LEONIDA", bg=NAV, fg=ACCENT, font=("Segoe UI", 17, "bold"),
+            tk.Label(nav, text="AMBROSIA", bg=NAV, fg=ACCENT, font=("Segoe UI", 17, "bold"),
                      anchor="w").pack(fill="x", padx=22, pady=(26, 0))
             tk.Label(nav, text="Launcher", bg=NAV, fg=MUTED, font=("Segoe UI", 10),
                      anchor="w").pack(fill="x", padx=22, pady=(0, 24))
@@ -535,14 +535,14 @@ def run_gui() -> int:
                 canvas.create_image(width // 2, height // 2, image=self.hero_image, tags="art")
                 canvas.create_rectangle(0, 0, width, height, fill=NAV, stipple="gray50", outline="", tags="art")
             else:
-                top, bottom = (0x0a, 0x2a, 0x33), (0x0e, 0x11, 0x16)
+                top, bottom = (0x2a, 0x0f, 0x3d), (0x0e, 0x11, 0x16)
                 for y in range(0, height, 3):
                     t = y / height
                     colour = "#%02x%02x%02x" % tuple(int(a + (b - a) * t) for a, b in zip(top, bottom))
                     canvas.create_rectangle(0, y, width, y + 3, fill=colour, outline="", tags="art")
             canvas.create_text(40, 56, text="GTA VI", fill=TEXT, anchor="w", font=("Segoe UI", 44, "bold"),
                                tags="art")
-            canvas.create_text(42, 112, text="on Leonida, an unofficial compatibility runtime", fill=MUTED,
+            canvas.create_text(42, 112, text="on Ambrosia, an unofficial compatibility runtime", fill=MUTED,
                                anchor="w", font=("Segoe UI", 12), tags="art")
             canvas.tag_lower("art")
 
@@ -582,7 +582,7 @@ def run_gui() -> int:
 
         def run(self, command, what, state):
             if self.process is not None:
-                messagebox.showinfo("Leonida", "Something is already running. Stop it first.")
+                messagebox.showinfo("Ambrosia", "Something is already running. Stop it first.")
                 return
             self.log.configure(state="normal")
             self.log.delete("1.0", "end")
@@ -639,7 +639,7 @@ def run_gui() -> int:
 
         def close(self):
             if self.process is not None:
-                if not messagebox.askyesno("Leonida", f"{self.what.capitalize()} is still running. "
+                if not messagebox.askyesno("Ambrosia", f"{self.what.capitalize()} is still running. "
                                            "Stop it and close the launcher?"):
                     return
                 stop_tree(self.process)
@@ -1052,7 +1052,7 @@ def run_gui() -> int:
             try:
                 open_folder(path)
             except OSError as exc:
-                messagebox.showerror("Leonida", f"Could not open {path}: {exc}")
+                messagebox.showerror("Ambrosia", f"Could not open {path}: {exc}")
 
         def open_screenshots(self):
             shots = [d for d in screenshot_dirs() if os.path.isdir(d)]

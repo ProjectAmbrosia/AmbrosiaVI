@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Leonida Launcher's page and the small local server behind it.
+"""The Ambrosia Launcher's page and the small local server behind it.
 
     python -I launcher/serve.py                (Windows: Launcher.bat)
     python -I launcher/serve.py --no-window --no-run --port 8770     (look at the page; nothing is ever started)
@@ -477,7 +477,7 @@ class Launcher:
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    server_version = "LeonidaLauncher"
+    server_version = "AmbrosiaLauncher"
     protocol_version = "HTTP/1.1"
     launcher: Launcher
     token = ""

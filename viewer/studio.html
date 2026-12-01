@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Leonida // 3D Studio & Asset Inspector</title>
+<title>Ambrosia // 3D Studio & Asset Inspector</title>
 <style>
 :root {
   --bg-dark: #07070d;
@@ -12,7 +12,7 @@
   --bg-card: rgba(25, 22, 45, 0.7);
   --bg-card-hover: rgba(38, 32, 68, 0.9);
   --accent-pink: #ff2a85;
-  --accent-cyan: #00f0ff;
+  --accent-violet: #a855f7;
   --accent-gold: #ffb703;
   --text-main: #f5f6fa;
   --text-muted: #8e8ba8;
@@ -23,7 +23,7 @@
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   background: radial-gradient(circle at 15% 15%, rgba(255, 42, 133, 0.08) 0%, transparent 40%),
-              radial-gradient(circle at 85% 85%, rgba(0, 240, 255, 0.06) 0%, transparent 40%),
+              radial-gradient(circle at 85% 85%, rgba(168, 85, 247, 0.07) 0%, transparent 40%),
               var(--bg-dark);
   color: var(--text-main);
   display: flex;
@@ -46,7 +46,7 @@ header {
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand-logo {
   width: 30px; height: 30px;
-  background: linear-gradient(135deg, var(--accent-pink), var(--accent-cyan));
+  background: linear-gradient(135deg, var(--accent-pink), var(--accent-violet));
   border-radius: 6px;
   display: flex; align-items: center; justify-content: center;
   font-weight: 900; color: #000; font-size: 15px;
@@ -119,7 +119,7 @@ main { flex: 1; position: relative; overflow: hidden; display: flex; }
   outline: none;
   transition: border-color .2s;
 }
-.search-input:focus { border-color: var(--accent-cyan); box-shadow: 0 0 8px rgba(0, 240, 255, 0.3); }
+.search-input:focus { border-color: var(--accent-violet); box-shadow: 0 0 8px rgba(168, 85, 247, 0.35); }
 
 .filter-chips {
   display: flex;
@@ -138,9 +138,9 @@ main { flex: 1; position: relative; overflow: hidden; display: flex; }
   cursor: pointer;
 }
 .filter-chip.active {
-  background: rgba(0, 240, 255, 0.15);
-  border-color: var(--accent-cyan);
-  color: var(--accent-cyan);
+  background: rgba(168, 85, 247, 0.15);
+  border-color: var(--accent-violet);
+  color: var(--accent-violet);
 }
 
 #model-list {
@@ -184,7 +184,7 @@ main { flex: 1; position: relative; overflow: hidden; display: flex; }
   border: 1px solid rgba(255, 255, 255, 0.05);
   transition: all .15s;
 }
-.model-item:hover { background: var(--bg-card-hover); border-color: var(--accent-cyan); transform: translateX(2px); }
+.model-item:hover { background: var(--bg-card-hover); border-color: var(--accent-violet); transform: translateX(2px); }
 .model-item.active {
   background: rgba(255, 42, 133, 0.2);
   border-color: var(--accent-pink);
@@ -223,11 +223,11 @@ main { flex: 1; position: relative; overflow: hidden; display: flex; }
 }
 .tool-btn:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .tool-btn.active {
-  background: var(--accent-cyan);
+  background: var(--accent-violet);
   color: #000;
   font-weight: 700;
-  border-color: var(--accent-cyan);
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.4);
+  border-color: var(--accent-violet);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.4);
 }
 
 #stats-overlay {
@@ -354,7 +354,7 @@ main { flex: 1; position: relative; overflow: hidden; display: flex; }
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 3px;
-  background: linear-gradient(90deg, var(--accent-pink), var(--accent-cyan));
+  background: linear-gradient(90deg, var(--accent-pink), var(--accent-violet));
   transform: scaleX(0);
   transform-origin: left;
   transition: transform .2s;
@@ -640,7 +640,7 @@ function initThree() {
   mainLight.position.set(6, 12, 8);
   scene.add(mainLight);
 
-  const cyanRim = new THREE.DirectionalLight(0x00f0ff, 0.9);
+  const cyanRim = new THREE.DirectionalLight(0xa855f7, 0.9);
   cyanRim.position.set(-8, -4, -6);
   scene.add(cyanRim);
 

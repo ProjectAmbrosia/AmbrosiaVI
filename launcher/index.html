@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- launcher/serve.py writes this run's token here; opened as a file, the page shows sample data instead. -->
 <meta name="leonida-token" content="">
-<title>Leonida Launcher</title>
+<title>Ambrosia Launcher</title>
 <style>
 /* Layout, after the usual shape of a publisher's game launcher: a slim black rail of square tiles with a selection
    bar, picture art over the whole window, the sections as uppercase words top right, the logo with one big light
@@ -21,8 +21,8 @@
   --text: #f4f4f5;
   --muted: #a3a3ab;
   --faint: #6e6e77;
-  --accent: #fa5776;       /* from the middle of the logo's gradient: the selection bar, switches that are on */
-  --accent-2: #fc724f;
+  --accent: #a855f7;       /* the logo's violet band: the selection bar, switches that are on */
+  --accent-2: #ec4899;
   --warn: #ffc15a;
   --bad: #ff6b5e;
   --font: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, "Liberation Sans", sans-serif;
@@ -67,7 +67,7 @@ a { color: inherit; }
 .app[data-rail="wide"] .rail-toggle .ic { transform: scaleX(-1); }
 
 /* ---- the main area: art, the words top right, the pages ---- */
-main { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #dba6c2; }
+main { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #cfa2dd; }
 .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* A picture sits a little lower, so heads clear the words top right; its top row, measured, fills the band above it,
    and the picture fades into that. */
@@ -234,7 +234,7 @@ h2.label { font: 700 12px/1 var(--font); letter-spacing: .16em; text-transform: 
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <!-- shown only when assets/logo.svg cannot be loaded -->
-  <symbol id="mark" viewBox="0 0 32 32"><path d="M5 3h7v19h15v7H5z" fill="#fa5776"/><path d="M15 19.5a6 6 0 0 1 12 0z" fill="#fc9a4f"/></symbol>
+  <symbol id="mark" viewBox="0 0 32 32"><path d="M5 3h7v19h15v7H5z" fill="#a855f7"/><path d="M15 19.5a6 6 0 0 1 12 0z" fill="#ec4899"/></symbol>
   <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15"/><path d="M13.5 4.5v15M7 9.5l3 2.5-3 2.5"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/></symbol>
@@ -243,11 +243,11 @@ h2.label { font: 700 12px/1 var(--font); letter-spacing: .16em; text-transform: 
 
 <div class="app" id="app" data-rail="narrow">
   <aside class="rail">
-    <a class="logo" href="#play" aria-label="Leonida"><img data-logo src="../assets/logo.svg" alt=""><b>LEONIDA</b></a>
+    <a class="logo" href="#play" aria-label="Ambrosia"><img data-logo src="../assets/logo.svg" alt=""><b>AMBROSIA</b></a>
     <nav class="lib" aria-label="Library">
-      <a class="game" href="#play" aria-current="page" title="Leonida">
+      <a class="game" href="#play" aria-current="page" title="Ambrosia">
         <span class="tile" id="game-tile"><img data-logo src="../assets/logo.svg" alt=""></span>
-        <span class="name"><b>Leonida</b><small id="game-state">Ready</small></span>
+        <span class="name"><b>Ambrosia</b><small id="game-state">Ready</small></span>
       </a>
     </nav>
     <button class="rail-toggle" type="button" id="rail-toggle" aria-label="Show or hide the names" title="Show or hide the names"><svg class="ic" aria-hidden="true"><use href="#i-panel"/></svg></button>
@@ -262,7 +262,7 @@ h2.label { font: 700 12px/1 var(--font); letter-spacing: .16em; text-transform: 
       <nav aria-label="Sections" id="nav">
         <a href="#play">Play</a><a href="#mods">Mods</a><a href="#saves">Saves</a><a href="#captures">Captures</a><a href="#tools">Tools</a><a href="#settings">Settings</a>
       </nav>
-      <button class="avatar" type="button" id="avatar" aria-label="About Leonida" title="About Leonida"><img data-logo src="../assets/logo.svg" alt=""></button>
+      <button class="avatar" type="button" id="avatar" aria-label="About Ambrosia" title="About Ambrosia"><img data-logo src="../assets/logo.svg" alt=""></button>
     </header>
 
     <div class="scroll" id="scroll">
@@ -270,7 +270,7 @@ h2.label { font: 700 12px/1 var(--font); letter-spacing: .16em; text-transform: 
       <section id="page-play">
         <div class="title">
           <img class="biglogo" data-logo src="../assets/logo.svg" alt="">
-          <h1 class="wordmark">Leonida</h1>
+          <h1 class="wordmark">Ambrosia</h1>
           <div class="cta">
             <button class="play" type="button" id="play">Play</button>
             <button class="kebab" type="button" id="kebab" aria-label="More for this start" aria-haspopup="menu" aria-expanded="false"><i></i></button>
@@ -341,7 +341,7 @@ h2.label { font: 700 12px/1 var(--font); letter-spacing: .16em; text-transform: 
       <section class="page" id="page-about" hidden>
         <header class="page-head"><h1>About</h1><p id="build"></p></header>
         <div class="prose">
-          <p>Leonida is a compatibility runtime that runs your own copy of the Xbox Series build of GTA VI on a PC: a loader that maps the
+          <p>Ambrosia is a compatibility runtime that runs your own copy of the Xbox Series build of GTA VI on a PC: a loader that maps the
              game's executable and a Direct3D 12 layer that draws its frames on your graphics card.</p>
           <p>It is an unofficial, independent project. It is not made, endorsed or supported by the game's publisher, and it contains none of
              the game: you build it from a copy you own, and the game itself never goes online. The picture behind PLAY is the
@@ -772,7 +772,7 @@ function route() {
   paintArt();
 }
 function render() {
-  $("build").textContent = "Leonida " + S.version + ", for package " + S.package + (S.can_run ? "." : S.sample ? ". Sample data." : ". Preview: nothing is started.");
+  $("build").textContent = "Ambrosia " + S.version + ", for package " + S.package + (S.can_run ? "." : S.sample ? ". Sample data." : ". Preview: nothing is started.");
   renderPlay(); renderSettings(); renderMods(); renderSaves(); renderCaptures(); renderTools();
   $("log").textContent = S.log.join("\n");
 }
@@ -818,7 +818,7 @@ window.addEventListener("hashchange", route);
 // spiky plants. It stands in until there is a background picture, and it is
 // drawn once per size, so it costs nothing while the game runs.
 const SKIES = {
-  dusk:  { sky: ["#e7a2bb", "#dca7cb", "#f6cbb3"], sun: "255,240,218", far: "#bb8fc6", mid: "#9a71b4", near: "#73509a", water: ["#efbcbb", "#c08db8"], ground: ["#d9946a", "#a9603f"], plant: "#3f1c3d", light: "255,226,180", lights: .1 },
+  dusk:  { sky: ["#e4a7d8", "#d3a7e9", "#f2c2e6"], sun: "255,232,246", far: "#bb90d6", mid: "#9a6ec2", near: "#6f4d9e", water: ["#eab4d6", "#b386c7"], ground: ["#d9946a", "#a9603f"], plant: "#3d1c4a", light: "255,214,238", lights: .1 },
 };
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function skyline(g, r, W, base, maxH, color, u, light, lights, big) {
