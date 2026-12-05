@@ -1,10 +1,10 @@
 # The Ambrosia Launcher
 
-A desktop window for the port, in the usual shape of a game launcher: a narrow navigation column on the left, a hero
-area with a big PLAY button, a status line and pages. It is Ambrosia's own design: no other company's name, logo, font
-or artwork, and no game assets in the repository. The hero shows the newest screenshot you have taken (read at run
-time from the runtime's `screenshots` folder next to `leonida.exe`, else `%LOCALAPPDATA%\Leonida\captures`), or a
-generated gradient. It is not an official product.
+A desktop window for the port, laid out like a store launcher: a library column on the left (the search field, the
+game, the projects this one builds on), the sections along the top, and a hero area with the Ambrosia logo and a big
+LAUNCH button. It is Ambrosia's own design: no other company's name, logo, font or artwork, and no game assets in the
+repository. The hero is a violet gradient, or the newest screenshot you have taken (read at run time from the runtime's
+`screenshots` folder next to `leonida.exe`, else `%LOCALAPPDATA%\Leonida\captures`). It is not an official product.
 
 ## Starting it
 
@@ -15,11 +15,11 @@ Standard library only (`tools/leonida_launcher.py`).
 
 ## Pages
 
-- **Play**: PLAY runs `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\play-d3d12.ps1 -Game <folder>
+- **Play**: LAUNCH runs `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\play-d3d12.ps1 -Game <folder>
   -Data <folder>` plus the switches chosen in Settings (on Linux `scripts/play-linux.sh <folder>/game_scarlett_master.exe`,
   with `--series-x` if chosen). The script's output goes into the log box. The state line reads a few of the script's
   own messages: Starting, Building the runtime, Preparing shaders, Running, Exited with code N (a guess from the text;
-  the log is the truth). Only one thing runs at a time: while it runs PLAY is replaced by Stop, which, after a
+  the log is the truth). Only one thing runs at a time: while it runs LAUNCH is replaced by Stop, which, after a
   confirmation, ends the process and everything it started (`taskkill /T /F`; on Linux the process group).
 - **Settings**: the game folder (a picker, and a check that `game_scarlett_master.exe` is in it), the data folder
   (empty = the script's default), the mods folder, and the options of `play-d3d12.ps1`: DLSS (off is `-NoDlss`),

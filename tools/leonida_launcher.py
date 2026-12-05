@@ -341,15 +341,38 @@ def open_folder(path: str) -> None:
 
 # ---------------------------------------------------------------- the window
 
-BG = "#0e1116"
-PANEL = "#151a22"
-NAV = "#0a0d12"
-LINE = "#232b36"
-TEXT = "#e6e9ee"
-MUTED = "#8a94a3"
-ACCENT = "#b45cf0"
-ACCENT_DARK = "#7c3aed"
-DANGER = "#d9534f"
+BG = "#0f0818"          # the pages beside the rail
+PANEL = "#1a1026"
+NAV = "#080510"         # the rail, and the log
+LINE = "#2b1a3c"
+TEXT = "#f7f0fc"
+MUTED = "#a790b8"
+FAINT = "#6f5b80"
+ACCENT = "#c11ff0"
+ACCENT_DARK = "#6b1c96"
+DANGER = "#e0455f"
+TOPBAR = "#120a1c"
+TILE = "#2f1249"
+HERO_TL, HERO_TR, HERO_BL, HERO_BR = "#2b0b47", "#8e19b8", "#3a0849", "#d21f86"   # the hero, corner to corner
+TOPBAR_PAGES = ("Play", "Mods", "Saves", "Tools", "Settings")
+RAIL = 272
+SEARCH_HINT = "Search games"
+GAME_TITLE = "Grand Theft Auto VI"
+GAME_SEARCH = "grand theft auto vi gta6 gta ambrosia"
+DEVELOPERS = ("Colder-_-", "Freebuff", "Buffy")
+FORK = "a fork of ProjectLeonida/Mandy"
+
+
+def rgb(colour: str) -> tuple[int, int, int]:
+    """"#rrggbb" as three numbers."""
+    return int(colour[1:3], 16), int(colour[3:5], 16), int(colour[5:7], 16)
+
+
+def blend(a: str, b: str, t: float) -> str:
+    """`a` to `b`, `t` of the way, both "#rrggbb"."""
+    ca = tuple(int(a[i:i + 2], 16) for i in (1, 3, 5))
+    cb = tuple(int(b[i:i + 2], 16) for i in (1, 3, 5))
+    return "#%02x%02x%02x" % tuple(int(x + (y - x) * t) for x, y in zip(ca, cb))
 
 ABOUT = """Ambrosia is a compatibility runtime that runs your own copy of the Xbox Series build of GTA VI on a PC: a \
 loader that maps the game's executable and a Direct3D 12 layer that draws its frames on your graphics card. It is an \
@@ -386,21 +409,36 @@ def run_gui() -> int:
             self.what = ""
             self.lines: queue.Queue = queue.Queue()
             self.state = "Ready"
-            self.hero_image = None
+            self.picture = None
+            self.picture_shown = None
+            self.gradient = None
+            self.gradient_key = None
+            self.hero_after = None
+            self.logo_full = None
+            self.logo_cache: dict = {}
+            self.hero_width = 0
             self.vars: dict = {}
             self.current = ""
-            self.nav_buttons: dict = {}
+            self.nav_items: dict = {}
             root.title("Ambrosia Launcher")
             root.configure(bg=BG)
-            root.geometry("1100x700")
-            root.minsize(900, 600)
+            root.geometry("1280x760")
+            root.minsize(1060, 680)
             root.protocol("WM_DELETE_WINDOW", self.close)
             self.style()
-            root.columnconfigure(1, weight=1)
-            root.rowconfigure(0, weight=1)
-            self.build_nav()
-            self.content = tk.Frame(root, bg=BG)
-            self.content.grid(row=0, column=1, sticky="nsew")
+            self.logo_full = self.load_logo()
+            shell = tk.Frame(root, bg=BG)
+            shell.pack(fill="both", expand=True)
+            shell.columnconfigure(1, weight=1)
+            shell.rowconfigure(0, weight=1)
+            self.build_rail(shell)
+            main = tk.Frame(shell, bg=BG)
+            main.grid(row=0, column=1, sticky="nsew")
+            main.columnconfigure(0, weight=1)
+            main.rowconfigure(1, weight=1)
+            self.build_top(main)
+            self.content = tk.Frame(main, bg=BG)
+            self.content.grid(row=1, column=0, sticky="nsew")
             self.content.columnconfigure(0, weight=1)
             self.content.rowconfigure(0, weight=1)
             self.pages = {name: tk.Frame(self.content, bg=BG) for name in self.PAGES}
@@ -437,43 +475,134 @@ def run_gui() -> int:
             s.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT, rowheight=28,
                         borderwidth=0)
             s.configure("Treeview.Heading", background=NAV, foreground=MUTED, relief="flat")
+            for bar in ("TScrollbar", "Vertical.TScrollbar", "Horizontal.TScrollbar"):
+                s.configure(bar, background=PANEL, troughcolor=NAV, bordercolor=LINE, arrowcolor=MUTED,
+                            lightcolor=PANEL, darkcolor=PANEL)
             s.map("Treeview", background=[("selected", ACCENT_DARK)])
-            s.configure("Play.TButton", background=ACCENT, foreground="#1a0630", font=("Segoe UI", 18, "bold"),
-                        padding=(52, 14))
-            s.map("Play.TButton", background=[("active", "#c77df5"), ("disabled", LINE)],
-                  foreground=[("disabled", MUTED)])
-            s.configure("Stop.TButton", background=DANGER, foreground="white", font=("Segoe UI", 12, "bold"),
-                        padding=(24, 10))
-            s.map("Stop.TButton", background=[("active", "#e2706c")])
 
-        def build_nav(self):
-            nav = tk.Frame(self.root, bg=NAV, width=190)
-            nav.grid(row=0, column=0, sticky="ns")
-            nav.grid_propagate(False)
-            tk.Label(nav, text="AMBROSIA", bg=NAV, fg=ACCENT, font=("Segoe UI", 17, "bold"),
-                     anchor="w").pack(fill="x", padx=22, pady=(26, 0))
-            tk.Label(nav, text="Launcher", bg=NAV, fg=MUTED, font=("Segoe UI", 10),
-                     anchor="w").pack(fill="x", padx=22, pady=(0, 24))
-            for name in self.PAGES:
-                label = tk.Label(nav, text=name, bg=NAV, fg=MUTED, font=("Segoe UI", 12), anchor="w",
-                                 padx=22, pady=11, cursor="hand2")
-                label.pack(fill="x")
-                label.bind("<Button-1>", lambda _e, n=name: self.show(n))
-                label.bind("<Enter>", lambda _e, n=name: self.nav_hover(n, True))
-                label.bind("<Leave>", lambda _e, n=name: self.nav_hover(n, False))
-                self.nav_buttons[name] = label
-            tk.Label(nav, text="Unofficial. Runs your own copy.", bg=NAV, fg=MUTED, font=("Segoe UI", 8),
-                     anchor="w", wraplength=160, justify="left").pack(side="bottom", fill="x", padx=22, pady=16)
+        def build_rail(self, parent):
+            rail = tk.Frame(parent, bg=NAV, width=RAIL)
+            rail.grid(row=0, column=0, sticky="ns")
+            rail.pack_propagate(False)
+            brand = tk.Frame(rail, bg=NAV)
+            brand.pack(fill="x", padx=26, pady=(26, 0))
+            tk.Label(brand, text="Ambrosia", bg=NAV, fg=TEXT, font=("Segoe UI", 21, "bold italic"),
+                     anchor="w").pack(anchor="w")
+            tk.Frame(brand, bg=ACCENT, height=4, width=112).pack(anchor="w", pady=(1, 0))
+            search = tk.Frame(rail, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+            search.pack(fill="x", padx=26, pady=(24, 0))
+            tk.Label(search, text="\u2315", bg=PANEL, fg=MUTED, font=("Segoe UI", 11)).pack(side="left",
+                                                                                           padx=(10, 2))
+            self.search = tk.Entry(search, bg=PANEL, fg=MUTED, insertbackground=TEXT, relief="flat", bd=0,
+                                   font=("Segoe UI", 10))
+            self.search.pack(side="left", fill="x", expand=True, padx=(4, 10), pady=8)
+            self.search.insert(0, SEARCH_HINT)
+            self.search.bind("<FocusIn>", self.search_focus)
+            self.search.bind("<KeyRelease>", self.filter_games)
 
-        def nav_hover(self, name, inside):
-            if name != self.current:
-                self.nav_buttons[name].configure(bg=PANEL if inside else NAV)
+            self.game_heading = tk.Label(rail, text="Games", bg=NAV, fg=TEXT, font=("Segoe UI", 11, "bold"),
+                                         anchor="w")
+            self.game_heading.pack(fill="x", padx=26, pady=(28, 10))
+            self.game_row = tk.Frame(rail, bg=TILE)
+            self.game_row.pack(fill="x", padx=(26, 18))
+            tk.Frame(self.game_row, bg=ACCENT, width=4).pack(side="left", fill="y")
+            tile = tk.Canvas(self.game_row, width=34, height=34, bg=TILE, highlightthickness=0)
+            tile.pack(side="left", padx=(10, 10), pady=10)
+            tile.create_rectangle(0, 0, 34, 34, fill="#5c1a8c", outline="")
+            tile.create_text(17, 18, text="A", fill="#ffffff", font=("Segoe UI", 15, "bold"))
+            names = tk.Frame(self.game_row, bg=TILE)
+            names.pack(side="left", fill="x", expand=True)
+            game = tk.Label(names, text=GAME_TITLE, bg=TILE, fg=TEXT, font=("Segoe UI", 10, "bold"), anchor="w")
+            game.pack(fill="x")
+            runtime = tk.Label(names, text="Ambrosia runtime", bg=TILE, fg=MUTED, font=("Segoe UI", 8),
+                               anchor="w")
+            runtime.pack(fill="x")
+            for widget in (self.game_row, tile, names, game, runtime):
+                widget.bind("<Button-1>", lambda _e: self.show("Play"))
+            self.no_games = tk.Label(rail, text="No games match that.", bg=NAV, fg=FAINT, font=("Segoe UI", 9),
+                                     anchor="w")
+
+            tk.Label(rail, text="Main developers", bg=NAV, fg=TEXT, font=("Segoe UI", 11, "bold"),
+                     anchor="w").pack(fill="x", padx=26, pady=(30, 8))
+            for name in DEVELOPERS:
+                row = tk.Frame(rail, bg=NAV)
+                row.pack(fill="x", padx=26, pady=2)
+                avatar = tk.Canvas(row, width=26, height=26, bg=NAV, highlightthickness=0)
+                avatar.pack(side="left")
+                avatar.create_oval(1, 1, 25, 25, fill="#2b1440", outline="")
+                avatar.create_text(13, 13, text=name[0].upper(), fill="#dfa8ff", font=("Segoe UI", 8, "bold"))
+                tk.Label(row, text=name, bg=NAV, fg=MUTED, font=("Segoe UI", 9), anchor="w").pack(
+                    side="left", padx=(10, 0))
+            tk.Label(rail, text=FORK, bg=NAV, fg=FAINT, font=("Segoe UI", 8),
+                     anchor="w").pack(fill="x", padx=26, pady=(8, 0))
+
+            foot = tk.Frame(rail, bg=NAV)
+            foot.pack(side="bottom", fill="x", padx=26, pady=(0, 18))
+            tk.Label(foot, text="Independent launcher", bg=NAV, fg=MUTED, font=("Segoe UI", 9),
+                     anchor="w").pack(fill="x")
+            tk.Label(foot, text="Unofficial \u00b7 runs your own copy", bg=NAV, fg=FAINT, font=("Segoe UI", 8),
+                     anchor="w").pack(fill="x")
+
+        def build_top(self, main):
+            bar = tk.Frame(main, bg=TOPBAR, height=56)
+            bar.grid(row=0, column=0, sticky="ew")
+            bar.grid_propagate(False)
+            right = tk.Frame(bar, bg=TOPBAR)
+            right.pack(side="right", padx=(0, 22), pady=9)
+            for name in TOPBAR_PAGES:
+                item = tk.Frame(right, bg=TOPBAR, cursor="hand2")
+                item.pack(side="left", padx=(0, 28))
+                label = tk.Label(item, text=name.upper(), bg=TOPBAR, fg=MUTED, font=("Segoe UI", 9, "bold"),
+                                 cursor="hand2")
+                label.pack()
+                rule = tk.Frame(item, bg=TOPBAR, height=2)
+                rule.pack(fill="x", pady=(6, 0))
+                for widget in (item, label, rule):
+                    widget.bind("<Button-1>", lambda _e, n=name: self.show(n))
+                self.nav_items[name] = (label, rule)
+            avatar = tk.Canvas(right, width=30, height=30, bg=TOPBAR, highlightthickness=0, cursor="hand2")
+            avatar.pack(side="left")
+            avatar.create_oval(1, 1, 29, 29, fill="#f3ecfa", outline="")
+            avatar.create_text(15, 15, text="A", fill="#3a0b52", font=("Segoe UI", 10, "bold"))
+            avatar.bind("<Button-1>", lambda _e: self.show("About"))
+
+        def search_focus(self, _event=None):
+            if self.search.get() == SEARCH_HINT:
+                self.search.delete(0, "end")
+                self.search.configure(fg=TEXT)
+
+        def filter_games(self, _event=None):
+            text = self.search.get().strip().lower()
+            found = not text or text == SEARCH_HINT.lower() or text in GAME_SEARCH
+            if found:
+                self.no_games.pack_forget()
+                self.game_row.pack(fill="x", padx=(26, 18), after=self.game_heading)
+            else:
+                self.game_row.pack_forget()
+                self.no_games.pack(fill="x", padx=26, after=self.game_heading)
+            return found
+
+        def load_logo(self):
+            try:
+                return tk.PhotoImage(file=os.path.join(REPO, "assets", "logo.png"))
+            except tk.TclError:
+                return None
+
+        def logo_for(self, target):
+            if self.logo_full is None:
+                return None
+            factor = max(1, int(round(self.logo_full.width() / max(160, target))))
+            if factor not in self.logo_cache:
+                self.logo_cache[factor] = self.logo_full.subsample(factor, factor)
+            return self.logo_cache[factor]
 
         def show(self, name):
             self.current = name
             self.pages[name].tkraise()
-            for key, label in self.nav_buttons.items():
-                label.configure(bg=PANEL if key == name else NAV, fg=TEXT if key == name else MUTED)
+            for key, (label, rule) in self.nav_items.items():
+                on = key == name
+                label.configure(fg=TEXT if on else MUTED)
+                rule.configure(bg=ACCENT if on else TOPBAR)
             if name == "Mods":
                 self.refresh_mods()
             if name == "Saves":
@@ -486,72 +615,147 @@ def run_gui() -> int:
             page = self.pages["Play"]
             page.columnconfigure(0, weight=1)
             page.rowconfigure(1, weight=1)
-            self.hero = tk.Canvas(page, height=300, bg=NAV, highlightthickness=0)
+            self.hero = tk.Canvas(page, height=352, bg=NAV, highlightthickness=0, bd=0)
             self.hero.grid(row=0, column=0, sticky="ew")
-            self.hero.bind("<Configure>", lambda _e: self.draw_hero())
-            self.play_button = ttk.Button(page, text="PLAY", style="Play.TButton", command=self.play)
-            self.stop_button = ttk.Button(page, text="Stop", style="Stop.TButton", command=self.stop)
-            self.hero_window = self.hero.create_window(40, 250, window=self.play_button, anchor="sw")
-            self.status_var = tk.StringVar(value="Ready")
-            bar = tk.Frame(page, bg=PANEL)
-            bar.grid(row=2, column=0, sticky="ew")
-            tk.Label(bar, textvariable=self.status_var, bg=PANEL, fg=TEXT, font=("Segoe UI", 10, "bold"),
-                     anchor="w").pack(side="left", padx=18, pady=9)
-            self.hint_var = tk.StringVar()
-            tk.Label(bar, textvariable=self.hint_var, bg=PANEL, fg=MUTED, anchor="e").pack(side="right", padx=18)
+            self.hero.bind("<Configure>", self.on_hero_resize)
+            self.play_button = tk.Button(self.hero, text="LAUNCH", command=self.play, bg=ACCENT, fg="#ffffff",
+                                         activebackground="#d94bff", activeforeground="#ffffff", relief="flat",
+                                         bd=0, highlightthickness=1, highlightbackground="#e765ff",
+                                         highlightcolor="#ffffff", font=("Segoe UI", 12, "bold"),
+                                         padx=46, pady=12, cursor="hand2")
+            self.stop_button = tk.Button(self.hero, text="Stop", command=self.stop, bg=DANGER, fg="#ffffff",
+                                         activebackground="#f2687f", activeforeground="#ffffff", relief="flat",
+                                         bd=0, highlightthickness=0, font=("Segoe UI", 11, "bold"),
+                                         padx=34, pady=12, cursor="hand2")
+            self.menu_button = tk.Button(self.hero, text="\u22ee", command=self.hero_menu, bg=TILE, fg=TEXT,
+                                         activebackground="#3d1a5c", activeforeground=TEXT, relief="flat", bd=0,
+                                         highlightthickness=1, highlightbackground="#54306f",
+                                         highlightcolor="#ffffff", font=("Segoe UI", 12, "bold"), padx=13, pady=12,
+                                         cursor="hand2")
+            self.logo_item = self.hero.create_image(0, 0, anchor="center")
+            self.title_item = self.hero.create_text(0, 0, text=GAME_TITLE, fill="#ffffff", anchor="center",
+                                                    font=("Segoe UI", 26, "bold"))
+            self.subtitle_item = self.hero.create_text(0, 0, anchor="center", fill="#f2d9ff",
+                                                       text="on Ambrosia, an unofficial compatibility runtime",
+                                                       font=("Segoe UI", 10))
+            self.play_window = self.hero.create_window(0, 0, window=self.play_button, anchor="center")
+            self.menu_window = self.hero.create_window(0, 0, window=self.menu_button, anchor="center")
+            self.status_item = self.hero.create_text(0, 0, text="Ready", fill="#ffffff", anchor="center",
+                                                     font=("Segoe UI", 9, "bold"))
+            self.hint_item = self.hero.create_text(0, 0, text="", fill="#e3c9f2", anchor="center",
+                                                   font=("Segoe UI", 8))
             box = tk.Frame(page, bg=BG)
-            box.grid(row=1, column=0, sticky="nsew", padx=24, pady=(16, 12))
+            box.grid(row=1, column=0, sticky="nsew", padx=24, pady=(14, 14))
             box.columnconfigure(0, weight=1)
             box.rowconfigure(1, weight=1)
-            ttk.Label(box, text="Output", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+            ttk.Label(box, text="Log", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
             self.log = tk.Text(box, bg=NAV, fg=TEXT, insertbackground=TEXT, relief="flat", wrap="word",
-                               font=("Consolas" if WINDOWS else "monospace", 9), state="disabled", height=8,
+                               font=("Consolas" if WINDOWS else "monospace", 9), state="disabled", height=6,
                                highlightthickness=1, highlightbackground=LINE)
-            scroll = ttk.Scrollbar(box, orient="vertical", command=self.log.yview)
+            scroll = tk.Scrollbar(box, orient="vertical", command=self.log.yview, bg=PANEL, troughcolor=NAV,
+                                  activebackground=LINE, highlightthickness=0, bd=0, width=12,
+                                  elementborderwidth=0)
             self.log.configure(yscrollcommand=scroll.set)
             self.log.grid(row=1, column=0, sticky="nsew", pady=(4, 0))
             scroll.grid(row=1, column=1, sticky="ns", pady=(4, 0))
             self.refresh_hint()
 
+        def hero_menu(self):
+            self.collect_settings()
+            menu = tk.Menu(self.root, tearoff=0)
+            menu.add_command(label="Check the game folder", command=self.check_folder)
+            menu.add_command(label="Open the logs folder", command=lambda: self.open(logs_dir()))
+            menu.add_separator()
+            menu.add_command(label="Settings ...", command=lambda: self.show("Settings"))
+            try:
+                menu.tk_popup(self.menu_button.winfo_rootx(),
+                              self.menu_button.winfo_rooty() + self.menu_button.winfo_height())
+            finally:
+                menu.grab_release()
+
+        def check_folder(self):
+            game = self.settings["game_dir"]
+            if game_exe_present(game):
+                messagebox.showinfo("Game folder", f"Found {EXPECTED_EXE} in\n{game}")
+            elif game:
+                messagebox.showwarning("Game folder", f"{EXPECTED_EXE} is not in\n{game}")
+            else:
+                messagebox.showinfo("Game folder", "No game folder chosen yet: Settings, Game folder.")
+
+        def on_hero_resize(self, _event=None):
+            width = self.hero.winfo_width()
+            if width != self.hero_width:
+                self.hero_width = width
+                if self.hero_after is not None:
+                    self.root.after_cancel(self.hero_after)
+                self.hero_after = self.root.after(120, self.draw_hero)
+
         def refresh_hero(self):
-            self.hero_image = None
+            self.picture = None
             path = newest_picture(screenshot_dirs())
             if path:
                 try:
-                    image = tk.PhotoImage(file=path)
-                    factor = max(1, image.width() // max(1, self.hero.winfo_width() or 1100))
-                    self.hero_image = image.subsample(factor, factor) if factor > 1 else image
+                    self.picture = tk.PhotoImage(file=path)
                 except tk.TclError:
-                    self.hero_image = None
+                    self.picture = None
             self.draw_hero()
 
+        def hero_background(self, width, height):
+            """The violet-to-pink gradient as one picture, drawn a third of the width and tripled: no bands."""
+            key = (width, height)
+            if self.gradient_key != key:
+                columns = max(2, (width + 2) // 3)
+                rows = []
+                for y in range(height):
+                    t = y / max(1, height - 1)
+                    r0, g0, b0 = rgb(blend(HERO_TL, HERO_BL, t))
+                    r1, g1, b1 = rgb(blend(HERO_TR, HERO_BR, t))
+                    rows.append("{" + " ".join(
+                        "#%02x%02x%02x" % (round(r0 + (r1 - r0) * x / (columns - 1)),
+                                           round(g0 + (g1 - g0) * x / (columns - 1)),
+                                           round(b0 + (b1 - b0) * x / (columns - 1)))
+                        for x in range(columns)) + "}")
+                image = tk.PhotoImage(width=columns, height=height)
+                image.put(" ".join(rows))
+                self.gradient = image.zoom(3, 1)
+                self.gradient_key = key
+            return self.gradient
+
         def draw_hero(self):
+            self.hero_after = None
             canvas = self.hero
-            canvas.delete("art")
-            width = max(canvas.winfo_width(), 200)
+            canvas.delete("bg")
+            width = max(canvas.winfo_width(), 320)
             height = int(canvas["height"])
-            if self.hero_image is not None:
-                canvas.create_image(width // 2, height // 2, image=self.hero_image, tags="art")
-                canvas.create_rectangle(0, 0, width, height, fill=NAV, stipple="gray50", outline="", tags="art")
+            canvas.create_image(0, 0, anchor="nw", image=self.hero_background(width, height), tags="bg")
+            if self.picture is not None:
+                factor = max(1, int(round(max(self.picture.width() / width, self.picture.height() / height))))
+                self.picture_shown = self.picture.subsample(factor, factor) if factor > 1 else self.picture
+                canvas.create_image(width // 2, height // 2, image=self.picture_shown, tags="bg")
+                canvas.create_rectangle(0, 0, width, height, fill="#1d0730", stipple="gray50", outline="",
+                                        tags="bg")
+            canvas.tag_lower("bg")
+            image = self.logo_for(min(430, int(width * 0.42)))
+            if image is not None:
+                canvas.itemconfigure(self.logo_item, image=image, state="normal")
             else:
-                top, bottom = (0x2a, 0x0f, 0x3d), (0x0e, 0x11, 0x16)
-                for y in range(0, height, 3):
-                    t = y / height
-                    colour = "#%02x%02x%02x" % tuple(int(a + (b - a) * t) for a, b in zip(top, bottom))
-                    canvas.create_rectangle(0, y, width, y + 3, fill=colour, outline="", tags="art")
-            canvas.create_text(40, 56, text="GTA VI", fill=TEXT, anchor="w", font=("Segoe UI", 44, "bold"),
-                               tags="art")
-            canvas.create_text(42, 112, text="on Ambrosia, an unofficial compatibility runtime", fill=MUTED,
-                               anchor="w", font=("Segoe UI", 12), tags="art")
-            canvas.tag_lower("art")
+                canvas.itemconfigure(self.logo_item, state="hidden")
+            canvas.coords(self.logo_item, width // 2, 76)
+            canvas.coords(self.title_item, width // 2, 176)
+            canvas.coords(self.subtitle_item, width // 2, 206)
+            canvas.coords(self.play_window, width // 2 - 44, 266)
+            canvas.coords(self.menu_window, width // 2 + 96, 266)
+            canvas.coords(self.status_item, width // 2, 313)
+            canvas.coords(self.hint_item, width // 2, 333)
 
         def refresh_hint(self):
             if self.process is not None:
-                self.hint_var.set("")
+                hint = ""
             elif not game_exe_present(self.settings["game_dir"]):
-                self.hint_var.set("Choose your game folder in Settings")
+                hint = "Choose your game folder in Settings"
             else:
-                self.hint_var.set(self.settings["game_dir"])
+                hint = self.settings["game_dir"]
+            self.hero.itemconfigure(self.hint_item, text=hint)
 
         def append(self, text):
             self.log.configure(state="normal")
@@ -561,7 +765,7 @@ def run_gui() -> int:
 
         def set_state(self, state):
             self.state = state
-            self.status_var.set(state)
+            self.hero.itemconfigure(self.status_item, text=state)
 
         def play(self):
             if self.process is not None:
@@ -595,9 +799,9 @@ def run_gui() -> int:
                 return
             self.what = what
             self.set_state(state)
-            self.play_button.state(["disabled"])
-            self.hero.itemconfigure(self.hero_window, window=self.stop_button)
-            self.hint_var.set("")
+            self.play_button.configure(state="disabled")
+            self.hero.itemconfigure(self.play_window, window=self.stop_button)
+            self.hero.itemconfigure(self.hint_item, text="")
             process = self.process
             threading.Thread(target=self.read_output, args=(process,), daemon=True).start()
 
@@ -621,8 +825,8 @@ def run_gui() -> int:
                         self.append(f"\nExited with code {value}.\n")
                         self.set_state(f"Exited with code {value}")
                         self.process = None
-                        self.play_button.state(["!disabled"])
-                        self.hero.itemconfigure(self.hero_window, window=self.play_button)
+                        self.play_button.configure(state="normal")
+                        self.hero.itemconfigure(self.play_window, window=self.play_button)
                         self.refresh_hint()
                         self.refresh_hero()
             except queue.Empty:

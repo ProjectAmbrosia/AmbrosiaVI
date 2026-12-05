@@ -88,7 +88,7 @@ heap's buffer spans are kept indexed as slots change (`LEONIDA_INDEX_HEAP_SPANS`
    all the same, without DLSS and frame generation.
 3. **Windows 10 only:** double-click `d3d12\Get-D3D12.cmd` once. Windows 10's own Direct3D 12 stops at shader model
    6.5; this fetches Microsoft's newer runtime (the D3D12 Agility SDK) for the game to use.
-4. Double-click **`Launcher.bat`** and press PLAY (settings, mods, saves and tools are on its other pages:
+4. Double-click **`Launcher.bat`** and press LAUNCH (settings, mods, saves and tools are on its other pages:
    [docs/launcher.md](docs/launcher.md)). Or from PowerShell:
 
    ```powershell
@@ -193,7 +193,7 @@ own checkout ([notes](docs/progress_dashboard.md)).
 | Piece | What it does | Where |
 |---|---|---|
 | Direct3D 12 runtime | loads the game's executable, reimplements the console's system software, translates its shaders for Direct3D 12 and runs it: the way to play | `d3d12/` (`leonida.exe`), `scripts/play-d3d12.ps1` |
-| Launcher | a window with PLAY, settings, mods, saves and tools | `Launcher.bat`, `tools/leonida_launcher.py` |
+| Launcher | a window with LAUNCH, settings, mods, saves and tools | `Launcher.bat`, `tools/leonida_launcher.py` |
 | Version check | every package file's name, size and SHA-256 for the supported version | `game/`, `make_game.py` |
 | Shader pipeline | carves the shader containers from `shaders.rpf`, unpacks the native RDNA2 code, disassembles it with LLVM and translates it to SPIR-V | `tools/shader_carve.py`, `fssm_unpack.py`, `shader_disasm.py`, `rdna2spirv.py` |
 | Asset export | finds validated resources inside RPF9 archives and the `.ttpf` texture pools | `tools/rpf9dump` (on rpf9-explorer) |
